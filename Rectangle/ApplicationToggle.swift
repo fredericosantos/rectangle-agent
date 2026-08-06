@@ -11,8 +11,10 @@ import Cocoa
 class ApplicationToggle: NSObject {
     
     private var disabledApps = Set<String>()
-    public private(set) static var frontAppId: String? = "com.knollsoft.Rectangle"
-    public private(set) static var frontAppName: String? = "Rectangle"
+    /// Seeded from the running bundle rather than a literal, so a rebrand (Rectangle2) can't
+    /// leave this pointing at a different app.
+    public private(set) static var frontAppId: String? = Bundle.main.bundleIdentifier
+    public private(set) static var frontAppName: String? = Bundle.main.infoDictionary?["CFBundleName"] as? String
     public private(set) static var shortcutsDisabled: Bool = false
 
     private let shortcutManager: ShortcutManager

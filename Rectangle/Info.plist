@@ -23,7 +23,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>rectangle</string>
+				<string>rectangle2</string>
 			</array>
 		</dict>
 	</array>
@@ -41,6 +41,8 @@
 	<string>Main</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
 	<key>SUFeedURL</key>
 	<string>https://rectangleapp.com/downloads/updates.xml</string>
 	<key>SUPublicEDKey</key>
