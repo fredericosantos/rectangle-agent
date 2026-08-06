@@ -150,7 +150,21 @@ class AccessibilityElement {
             appElement.enhancedUserInterface = true
         }
     }
-    
+
+    /// Per-frame setter for `AnimatedWindowMover`. Every AX write is a synchronous round trip to
+    /// the target app, so an animation frame does the minimum: the enhanced-UI bracketing is
+    /// hoisted out to wrap the whole animation, and the size is written only when it is actually
+    /// changing. A pure move costs one AX write per frame instead of `setFrame`'s four.
+    ///
+    /// Intermediate frames don't need the size/position/size dance — the authoritative
+    /// `setFrame` that lands the window does that.
+    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool) {
+        if adjustSize {
+            size = frame.size
+        }
+        position = frame.origin
+    }
+
     private var childElements: [AccessibilityElement]? {
         getElementsValue(.children)
     }

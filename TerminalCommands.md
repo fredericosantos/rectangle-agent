@@ -518,34 +518,40 @@ defaults write com.knollsoft.Rectangle screensOrderedByX -int 1
 
 ## Enable window animations
 
-Enable smooth animations when moving and resizing windows, similar to macOS window management. Windows will animate to their new positions instead of moving instantly.
+Windows animate to their new positions instead of moving instantly, similar to macOS window management. **Enabled by default.**
 
-To enable window animations:
+To disable window animations:
 
 ```bash
-defaults write com.knollsoft.Rectangle windowAnimation -int 1
+defaults write com.knollsoft.Rectangle2 windowAnimation -int 2
 ```
 
-To disable window animations (default):
+To re-enable them:
 
 ```bash
-defaults write com.knollsoft.Rectangle windowAnimation -int 2
+defaults write com.knollsoft.Rectangle2 windowAnimation -int 1
 ```
 
 You can also customize the animation duration. The value is in seconds. Default is 0.2.
 
 ```bash
-defaults write com.knollsoft.Rectangle windowAnimationDuration -float 0.2
+defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.2
 ```
 
 For a faster animation:
 
 ```bash
-defaults write com.knollsoft.Rectangle windowAnimationDuration -float 0.1
+defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.1
 ```
 
 For a slower, more noticeable animation:
 
 ```bash
-defaults write com.knollsoft.Rectangle windowAnimationDuration -float 0.3
+defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.3
 ```
+
+Durations are capped at 2 seconds. Setting `0` disables the animation.
+
+Animations are skipped automatically when "Reduce motion" is enabled in System Settings > Accessibility > Display, and for windows that can't be resized (system dialogs and fixed-size windows), which are always positioned instantly.
+
+Note that windows are animated through the Accessibility API, which sends a separate request to the target app for every frame. Apps that are slow to redraw may look worse animated than they do moving instantly.

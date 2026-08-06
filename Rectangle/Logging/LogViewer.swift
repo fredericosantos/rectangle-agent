@@ -23,9 +23,13 @@ class Logger {
         logging = true
     }
     
-    static func log(_ string: String) {
+    /// `@autoclosure` because several call sites interpolate an AX read-back into the message
+    /// (`AccessibilityElement.position` / `.size` log the value they read after writing it).
+    /// Building the string eagerly cost a synchronous round trip to the target app on every
+    /// window move whether or not logging was on — which an animation pays once per frame.
+    static func log(_ string: @autoclosure () -> String) {
         if logging {
-            logWindowController?.append(string)
+            logWindowController?.append(string())
         }
     }
 }

@@ -5,106 +5,200 @@
 //  Created for window animation feature
 //
 
-import Foundation
+import Cocoa
 
-class AnimatedWindowMover: WindowMover {
-    
-    private static let defaultFrameRate: TimeInterval = 1.0 / 60.0 // 60 FPS
-    private static var animationIds: [ObjectIdentifier: UUID] = [:]
-    private static let animationLock = NSLock()
-    
-    func moveWindowRect(_ windowRect: CGRect, frameOfScreen: CGRect, visibleFrameOfScreen: CGRect, frontmostWindowElement: AccessibilityElement?, action: WindowAction?) {
-        guard let windowElement = frontmostWindowElement else {
-            return
+/// Paints the intermediate frames of a window move before the authoritative move happens.
+///
+/// Deliberately *not* a `WindowMover`. The mover chain is synchronous, and `WindowManager`
+/// reads the live window frame immediately after running it — to record undo history, to warp
+/// the cursor, and to detect a cross-display resize that macOS clamped. An asynchronous mover
+/// sitting in that chain reports the *pre-move* frame to all three, and `BestEffortWindowMover`
+/// running behind it clamps against a window that hasn't moved yet.
+///
+/// So this only animates. `WindowManager` runs the standard chain in `completion`, once the
+/// window has arrived, and everything downstream sees a real frame.
+class AnimatedWindowMover {
+
+    static let shared = AnimatedWindowMover()
+
+    private static let fallbackFramesPerSecond = 60.0
+
+    /// A runaway `windowAnimationDuration` would leave windows crawling for minutes with no way
+    /// to tell the app is working, so the preference is honoured only up to this.
+    private static let maxDuration: TimeInterval = 2.0
+
+    private static let screenDetection = ScreenDetection()
+
+    private class Animation {
+        let timer: Timer
+        /// True when we disabled AXEnhancedUserInterface and still owe a restore.
+        let enhancedUIToRestore: Bool
+
+        init(timer: Timer, enhancedUIToRestore: Bool) {
+            self.timer = timer
+            self.enhancedUIToRestore = enhancedUIToRestore
         }
-        
+    }
+
+    /// Keyed by `AccessibilityElement`, which hashes on the wrapped `AXUIElement`. Keying on
+    /// `ObjectIdentifier` does not work: `getFrontWindowElement()` builds a fresh wrapper for
+    /// every action, so the identity never matches across two actions and rapid repeat
+    /// shortcuts animate the same window twice, concurrently.
+    ///
+    /// Main-thread only — `animate` hops to main, which is also where `Timer` needs to run, so
+    /// no lock is involved.
+    private var animations: [AccessibilityElement: Animation] = [:]
+
+    func animate(_ windowElement: AccessibilityElement,
+                 to targetRect: CGRect,
+                 duration: TimeInterval,
+                 completion: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            self.start(windowElement, to: targetRect, duration: duration, completion: completion)
+        }
+    }
+
+    private func start(_ windowElement: AccessibilityElement,
+                       to targetRect: CGRect,
+                       duration: TimeInterval,
+                       completion: @escaping () -> Void) {
+
+        /// Take over any animation already running on this window instead of racing it. The old
+        /// completion is dropped on purpose — that action was superseded before it landed, so it
+        /// should not record history or warp the cursor.
+        let inherited = cancel(windowElement)
+
         let startRect = windowElement.frame
-        if startRect.isNull {
+        let duration = min(duration, Self.maxDuration)
+
+        guard duration > 0,
+              !startRect.isNull,
+              startRect != targetRect,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else {
+            completion()
+            restoreEnhancedUI(windowElement, inherited)
             return
         }
-        
-        let duration = TimeInterval(Defaults.windowAnimationDuration.value)
-        let targetRect = windowRect
-        
-        // If window is already at target, skip animation
-        if startRect == targetRect {
-            return
+
+        let enhancedUIToRestore = inherited ?? disableEnhancedUI(windowElement)
+
+        /// Size writes are the expensive half of an AX frame update and a pure move never needs
+        /// them, so skip them when only the origin changes.
+        let animatesSize = startRect.size != targetRect.size
+        let startTime = CACurrentMediaTime()
+        let frameInterval = Self.frameInterval(from: startRect, to: targetRect)
+
+        let timer = Timer(timeInterval: frameInterval, repeats: true) { [weak self] timer in
+            /// Progress comes off the wall clock rather than a tick count. AX writes are
+            /// synchronous cross-process IPC and routinely overrun a 16 ms budget; counting ticks
+            /// would stretch the animation past its duration and queue a burst of catch-up frames.
+            let progress = min(1.0, (CACurrentMediaTime() - startTime) / duration)
+
+            guard progress < 1.0 else {
+                timer.invalidate()
+                self?.animations.removeValue(forKey: windowElement)
+                /// The last interpolated frame is left slightly short of the target on purpose:
+                /// the caller's authoritative move lands it exactly, and does the
+                /// size/position/size dance that a cross-display move needs. Enhanced UI stays
+                /// off across that move and is restored after it.
+                completion()
+                self?.restoreEnhancedUI(windowElement, enhancedUIToRestore)
+                return
+            }
+
+            let rect = Self.interpolate(from: startRect, to: targetRect, progress: progress)
+            windowElement.setAnimationFrame(rect, adjustSize: animatesSize)
         }
-        
-        // Generate unique animation ID for this window
-        let animationId = UUID()
-        let windowKey = ObjectIdentifier(windowElement)
-        
-        AnimatedWindowMover.animationLock.lock()
-        AnimatedWindowMover.animationIds[windowKey] = animationId
-        AnimatedWindowMover.animationLock.unlock()
-        
-        animate(windowElement: windowElement, windowKey: windowKey, from: startRect, to: targetRect, duration: duration, animationId: animationId)
+
+        /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.
+        RunLoop.main.add(timer, forMode: .common)
+
+        animations[windowElement] = Animation(timer: timer, enhancedUIToRestore: enhancedUIToRestore)
     }
-    
-    private func isAnimationValid(windowKey: ObjectIdentifier, animationId: UUID) -> Bool {
-        AnimatedWindowMover.animationLock.lock()
-        let isValid = AnimatedWindowMover.animationIds[windowKey] == animationId
-        AnimatedWindowMover.animationLock.unlock()
-        return isValid
-    }
-    
-    private func cleanupAnimation(windowKey: ObjectIdentifier, animationId: UUID) {
-        AnimatedWindowMover.animationLock.lock()
-        if AnimatedWindowMover.animationIds[windowKey] == animationId {
-            AnimatedWindowMover.animationIds.removeValue(forKey: windowKey)
-        }
-        AnimatedWindowMover.animationLock.unlock()
-    }
-    
-    private func animate(windowElement: AccessibilityElement, windowKey: ObjectIdentifier, from startRect: CGRect, to targetRect: CGRect, duration: TimeInterval, animationId: UUID) {
-        let frameRate = AnimatedWindowMover.defaultFrameRate
-        
-        // Calculate total number of frames (including final frame)
-        let totalFrames = max(1, Int(duration / frameRate))
-        
-        for frameIndex in 0..<totalFrames {
-            let delay = frameRate * Double(frameIndex)
-            let isLastFrame = frameIndex == totalFrames - 1
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                // Check if this animation is still valid (hasn't been superseded)
-                guard self?.isAnimationValid(windowKey: windowKey, animationId: animationId) == true else { return }
-                
-                // Calculate progress based on frame index
-                let progress = Double(frameIndex + 1) / Double(totalFrames)
-                
-                // Use ease-out cubic easing for smooth deceleration (similar to macOS animations)
-                let easedProgress = self?.easeOutCubic(progress) ?? progress
-                
-                // On the last frame, ensure we hit the exact target
-                let currentRect = isLastFrame ? targetRect : (self?.interpolateRect(from: startRect, to: targetRect, progress: easedProgress) ?? targetRect)
-                
-                // Only adjust size first on the first frame
-                windowElement.setFrame(currentRect, adjustSizeFirst: frameIndex == 0)
-                
-                // Cleanup animation tracking after last frame
-                if isLastFrame {
-                    self?.cleanupAnimation(windowKey: windowKey, animationId: animationId)
-                }
+
+    /// Ticks at the refresh rate of the display the window is actually on, so a 120 Hz or 240 Hz
+    /// screen animates at its own rate instead of in 60 Hz steps.
+    ///
+    /// A move that crosses displays takes the faster of the two ends — the window is visible on
+    /// both during the animation, and dropping to the slower rate would visibly coarsen it.
+    ///
+    /// ponytail: a `Timer` is not vsync-aligned, so this sets the *rate* but not the phase.
+    /// `NSScreen.displayLink(target:selector:)` (macOS 14+) would lock to the actual refresh and
+    /// follow ProMotion's variable rate. Not worth it while each frame's AX write — a synchronous
+    /// round trip to another process — is the real limiter: at 240 Hz the 4 ms budget is already
+    /// shorter than a slow app's response, and the wall-clock progress absorbs the overrun.
+    private static func frameInterval(from startRect: CGRect, to targetRect: CGRect) -> TimeInterval {
+        var framesPerSecond = fallbackFramesPerSecond
+
+        if #available(macOS 12.0, *) {
+            let screens = NSScreen.screens
+            let rates = [startRect, targetRect].compactMap {
+                screenDetection.screenContaining($0, screens: screens)?.maximumFramesPerSecond
+            }
+            if let fastest = rates.max(), fastest > 0 {
+                framesPerSecond = Double(fastest)
             }
         }
+
+        return 1.0 / framesPerSecond
     }
-    
-    /// Ease-out cubic easing function for smooth deceleration
-    private func easeOutCubic(_ t: Double) -> Double {
+
+    /// - Returns: the cancelled animation's pending enhanced-UI restore, or nil if there was no
+    ///   animation in flight for this window.
+    @discardableResult
+    private func cancel(_ windowElement: AccessibilityElement) -> Bool? {
+        guard let animation = animations.removeValue(forKey: windowElement) else { return nil }
+        animation.timer.invalidate()
+        return animation.enhancedUIToRestore
+    }
+
+    /// Mirrors `AccessibilityElement.setFrame`, except it brackets the whole animation rather
+    /// than each frame — otherwise an app with enhanced UI on gets toggled once per frame.
+    private func disableEnhancedUI(_ windowElement: AccessibilityElement) -> Bool {
+        guard windowElement.enhancedUserInterface == true else { return false }
+        Logger.log("AXEnhancedUserInterface was enabled, will disable for the duration of the animation")
+        windowElement.enhancedUserInterface = false
+        return true
+    }
+
+    private func restoreEnhancedUI(_ windowElement: AccessibilityElement, _ wasEnabled: Bool?) {
+        guard wasEnabled == true, Defaults.enhancedUI.value == .disableEnable else { return }
+        windowElement.enhancedUserInterface = true
+    }
+
+    /// Ease-out cubic, for deceleration into the target.
+    static func easeOutCubic(_ t: Double) -> Double {
         let p = t - 1.0
         return p * p * p + 1.0
     }
-    
-    /// Interpolate between two rects based on progress (0.0 to 1.0)
-    private func interpolateRect(from startRect: CGRect, to endRect: CGRect, progress: Double) -> CGRect {
-        let x = startRect.origin.x + (endRect.origin.x - startRect.origin.x) * CGFloat(progress)
-        let y = startRect.origin.y + (endRect.origin.y - startRect.origin.y) * CGFloat(progress)
-        let width = startRect.size.width + (endRect.size.width - startRect.size.width) * CGFloat(progress)
-        let height = startRect.size.height + (endRect.size.height - startRect.size.height) * CGFloat(progress)
-        
-        return CGRect(x: x, y: y, width: width, height: height)
+
+    /// Back-easing coefficient, not the overshoot itself — peak overshoot works out to roughly
+    /// `c1 / 27` of the travel distance. 1.0 gives about 3.7%, which reads as a bounce without
+    /// looking like a mis-drop. The classic value is 1.70158 (~10%), far too much for a window
+    /// crossing a whole screen.
+    private static let overshoot = 1.0
+
+    /// Ease-out-back: overshoots the target, then settles back onto it. Pinned to exactly 0 and 1
+    /// at the ends, so the window still starts and finishes where it should.
+    ///
+    /// Applied to the window's origin only — never its size. A size overshoot is not a squash, it
+    /// is a real resize, so the app re-lays-out its content at every intermediate size. See
+    /// `frameFor(progress:)`.
+    static func easeOutBack(_ t: Double) -> Double {
+        let c1 = overshoot
+        let c3 = c1 + 1.0
+        let p = t - 1.0
+        return 1.0 + c3 * p * p * p + c1 * p * p
+    }
+
+    /// The origin bounces, the size does not.
+    static func interpolate(from startRect: CGRect, to endRect: CGRect, progress: Double) -> CGRect {
+        let origin = CGFloat(easeOutBack(progress))
+        let size = CGFloat(easeOutCubic(progress))
+        return CGRect(x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * origin,
+                      y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * origin,
+                      width: startRect.size.width + (endRect.size.width - startRect.size.width) * size,
+                      height: startRect.size.height + (endRect.size.height - startRect.size.height) * size)
     }
 }
-

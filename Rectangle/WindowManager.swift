@@ -12,20 +12,14 @@ class WindowManager {
     
     private let screenDetection = ScreenDetection()
     private let standardWindowMoverChain: [WindowMover]
-    private let animatedWindowMoverChain: [WindowMover]
     private let fixedSizeWindowMoverChain: [WindowMover]
-    
+
     init() {
         standardWindowMoverChain = [
             StandardWindowMover(),
             BestEffortWindowMover()
         ]
-        
-        animatedWindowMoverChain = [
-            AnimatedWindowMover(),
-            BestEffortWindowMover()
-        ]
-        
+
         fixedSizeWindowMoverChain = [
             CenteringFixedSizedWindowMover(),
             BestEffortWindowMover()
@@ -149,43 +143,59 @@ class WindowManager {
                                                 source: parameters.source,
                                                 isFixedSize: isFixedSize)
         
-        var resultingRect = apply(result: resultParameters)
-        
         let isMovedAcrossDisplays = usableScreens.currentScreen != calcResult.screen
+
+        /// Animate first, then apply. `applyAndFinish` samples the live window frame to record
+        /// history, warp the cursor, and check for a clamped cross-display resize — all of which
+        /// need the window to have finished moving, so the animation runs ahead of it rather
+        /// than as a mover in the chain.
+        if !isFixedSize, !Defaults.windowAnimation.userDisabled {
+            AnimatedWindowMover.shared.animate(frontmostWindowElement,
+                                               to: calcResult.rect.screenFlipped,
+                                               duration: TimeInterval(Defaults.windowAnimationDuration.value)) { [weak self] in
+                self?.applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
+            }
+            return
+        }
+
+        applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
+    }
+
+    /// Runs the mover chain and every post-move step that depends on where the window actually
+    /// landed. Split out of `execute` so the animated path can defer all of it until the
+    /// animation has finished.
+    private func applyAndFinish(result: ResultParameters, isMovedAcrossDisplays: Bool) {
+        var resultingRect = apply(result: result)
+
         if isMovedAcrossDisplays {
-            if calcResult.rect.height != resultingRect.height {
+            if result.calcResult.rect.height != resultingRect.height {
                 Logger.log("Window size wasn't applied perfectly across displays. Trying again.")
-                resultingRect = apply(result: resultParameters)
-                
-                if calcResult.rect.height != resultingRect.height {
+                resultingRect = apply(result: result)
+
+                if result.calcResult.rect.height != resultingRect.height {
                     Logger.log("Final attempt to adjust across displays.")
                     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(25)) { [weak self] in
                         guard let self else { return }
-                        let finalRect = self.apply(result: resultParameters)
-                        self.windowMovedAcrossDisplays(windowElement: frontmostWindowElement, resultingRect: finalRect)
-                        self.postProcess(result: resultParameters, resultingRect: finalRect)
+                        let finalRect = self.apply(result: result)
+                        self.windowMovedAcrossDisplays(windowElement: result.windowElement, resultingRect: finalRect)
+                        self.postProcess(result: result, resultingRect: finalRect)
                     }
                     return
                 }
             }
-            windowMovedAcrossDisplays(windowElement: frontmostWindowElement, resultingRect: resultingRect)
+            windowMovedAcrossDisplays(windowElement: result.windowElement, resultingRect: resultingRect)
         }
-        
-        postProcess(result: resultParameters, resultingRect: resultingRect)
+
+        postProcess(result: result, resultingRect: resultingRect)
     }
     
     /// Move/resize a window based on the calculation results.
     /// - Returns: The rect of the window after applying the window action
     func apply(result: ResultParameters) -> CGRect {
-        let windowMoverChain: [WindowMover]
-        if result.isFixedSize {
-            windowMoverChain = fixedSizeWindowMoverChain
-        } else if Defaults.windowAnimation.userEnabled {
-            windowMoverChain = animatedWindowMoverChain
-        } else {
-            windowMoverChain = standardWindowMoverChain
-        }
-        
+        let windowMoverChain = result.isFixedSize
+        ? fixedSizeWindowMoverChain
+        : standardWindowMoverChain
+
         let newRect = result.calcResult.rect.screenFlipped
         
         for windowMover in windowMoverChain {
