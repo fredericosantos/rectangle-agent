@@ -35,7 +35,7 @@ extension Defaults {
             codableDefaults[exportableDefault.key] = exportableDefault.toCodable()
         }
                 
-        let config = Config(bundleId: "com.knollsoft.Rectangle",
+        let config = Config(bundleId: Bundle.main.bundleIdentifier ?? "com.knollsoft.Rectangle2",
                             version: version,
                             shortcuts: shortcuts,
                             defaults: codableDefaults)
@@ -72,16 +72,15 @@ extension Defaults {
         }
         
         for action in WindowAction.active {
-            if let shortcut = config.shortcuts[action.name]?.toMASSHortcut() {
-                let dictValue = dictTransformer.reverseTransformedValue(shortcut)
-                UserDefaults.standard.setValue(dictValue, forKey: action.name)
-            }
+            // Import must match the config exactly, not merge into existing defaults. An empty
+            // dictionary (rather than removeObject) is MASShortcutTransformer's own convention for
+            // "explicitly no shortcut", so a cleared key doesn't fall back to the built-in default.
+            let dictValue = dictTransformer.reverseTransformedValue(config.shortcuts[action.name]?.toMASSHortcut())
+            UserDefaults.standard.setValue(dictValue, forKey: action.name)
         }
         for defaultsKey in TodoManager.defaultsKeys {
-            if let shortcut = config.shortcuts[defaultsKey]?.toMASSHortcut() {
-                let dictValue = dictTransformer.reverseTransformedValue(shortcut)
-                UserDefaults.standard.setValue(dictValue, forKey: defaultsKey)
-            }
+            let dictValue = dictTransformer.reverseTransformedValue(config.shortcuts[defaultsKey]?.toMASSHortcut())
+            UserDefaults.standard.setValue(dictValue, forKey: defaultsKey)
         }
         
         Notification.Name.configImported.post()
