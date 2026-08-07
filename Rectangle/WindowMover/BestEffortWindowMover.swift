@@ -14,6 +14,23 @@ import Foundation
 
 class BestEffortWindowMover: WindowMover {
 
+    /// Windows observed refusing a requested size.
+    ///
+    /// There is no per-axis resizability in the Accessibility API — `kAXSizeAttribute` is settable
+    /// or it isn't — so the only way to learn that an app pins one axis is to ask and see what
+    /// came back. `WindowManager` needs that up front, to animate towards where the window will
+    /// really end up rather than towards a proposed rect it will never occupy.
+    ///
+    /// The first action on such a window still misjudges its target; every one after is right.
+    ///
+    /// ponytail: unbounded set, one entry per stubborn window. Swap for an LRU if a long session
+    /// ever accumulates enough to matter.
+    private static var resizeRefusingWindows: Set<CGWindowID> = []
+
+    static func refusesResize(_ windowId: CGWindowID) -> Bool {
+        resizeRefusingWindows.contains(windowId)
+    }
+
     /// Pulls a window back inside the screen area, honouring the configured gap.
     ///
     /// Shared with `WindowManager`: the animation has to travel to the position this would
@@ -66,6 +83,13 @@ class BestEffortWindowMover: WindowMover {
         if currentWindowRect.size != windowRect.size {
             adjustedWindowRect = CenteringFixedSizedWindowMover.aligned(currentWindowRect, in: windowRect,
                                                                        visibleFrameOfScreen: visibleFrameOfScreen)
+            if let windowId = frontmostWindowElement?.getWindowId() {
+                Self.resizeRefusingWindows.insert(windowId)
+            }
+        } else if let windowId = frontmostWindowElement?.getWindowId() {
+            /// It resized this time — a window can become resizable again (full screen exit,
+            /// a document swap), and a stale entry would leave the animation aiming short.
+            Self.resizeRefusingWindows.remove(windowId)
         }
 
         adjustedWindowRect = Self.clamped(adjustedWindowRect, to: visibleFrameOfScreen, action: action)

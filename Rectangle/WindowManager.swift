@@ -169,7 +169,13 @@ class WindowManager {
     /// animating precisely because only their origin changes — the cheap case for the animator.
     private func animationTarget(for result: ResultParameters) -> CGRect {
         let proposedRect = result.calcResult.rect.screenFlipped
-        guard result.isFixedSize else { return proposedRect }
+
+        /// `isFixedSize` only catches windows pinned on *both* axes. One pinned axis — Settings is
+        /// fixed-width, resizable vertically — still lands somewhere other than the proposed rect,
+        /// and the Accessibility API cannot be asked which axis, so we rely on having watched it
+        /// refuse before.
+        let refusesResize = result.isFixedSize || BestEffortWindowMover.refusesResize(result.windowId)
+        guard refusesResize else { return proposedRect }
 
         let currentRect = result.windowElement.frame
         guard !currentRect.isNull else { return proposedRect }
