@@ -26,12 +26,11 @@ class AnimatedWindowMover {
 
     static let shared = AnimatedWindowMover()
 
-    private static let fallbackFramesPerSecond = 60.0
-
-    /// Ticks per display refresh — see `frameInterval`.
-    private static let oversample = 2.0
-
-    private static let screenDetection = ScreenDetection()
+    /// Bounds for the user-editable frame rate. The floor keeps an animation from becoming a
+    /// slideshow; the ceiling is well past any current display and stops a stray value from
+    /// flooding the target app with writes.
+    static let minimumFramesPerSecond = 15.0
+    static let maximumFramesPerSecond = 240.0
 
     /// Keyed by `AccessibilityElement`, which hashes on the wrapped `AXUIElement`. Keying on
     /// `ObjectIdentifier` does not work: `getFrontWindowElement()` builds a fresh wrapper for
@@ -93,8 +92,7 @@ class AnimatedWindowMover {
         var frames = 0
         var writeTime: TimeInterval = 0
 
-        let timer = Timer(timeInterval: Self.frameInterval(from: startRect, to: targetRect),
-                          repeats: true) { [weak self] timer in
+        let timer = Timer(timeInterval: Self.frameInterval, repeats: true) { [weak self] timer in
             /// Progress comes off the wall clock rather than a tick count. AX writes are
             /// synchronous cross-process IPC and routinely overrun a 16 ms budget; counting ticks
             /// would stretch the animation past its duration and queue a burst of catch-up frames.
@@ -149,30 +147,15 @@ class AnimatedWindowMover {
                           writeTime / Double(frames) * 1000, Double(frames) / writeTime))
     }
 
-    /// Ticks at twice the refresh rate of the display the window is actually on. A move that
-    /// crosses displays takes the faster of the two ends, since the window is visible on both
-    /// while it travels.
+    /// How often to write a frame, from the preference. Clamped because the value is user-editable
+    /// and a zero or negative interval would spin the run loop.
     ///
-    /// Oversampling cannot make the window move more often than the display composites. What it
-    /// buys is phase: a `Timer` is not vsync-aligned, so a write scheduled at exactly the refresh
-    /// interval can consistently land just after the compositor sampled, and the window is then
-    /// always showing the previous frame. Ticking twice as often halves that worst-case latency.
-    /// It also doubles the AX traffic, so it is worth it only while `logFrameRate` shows delivered
-    /// well under the ceiling.
-    private static func frameInterval(from startRect: CGRect, to targetRect: CGRect) -> TimeInterval {
-        var framesPerSecond = fallbackFramesPerSecond
-
-        if #available(macOS 12.0, *) {
-            let screens = NSScreen.screens
-            let rates = [startRect, targetRect].compactMap {
-                screenDetection.screenContaining($0, screens: screens)?.maximumFramesPerSecond
-            }
-            if let fastest = rates.max(), fastest > 0 {
-                framesPerSecond = Double(fastest)
-            }
-        }
-
-        return 1.0 / (framesPerSecond * oversample)
+    /// Asking for more frames than the display composites cannot make the window move more often;
+    /// past that point the extra writes only add AX traffic. `logFrameRate` reports what a given
+    /// setting actually achieved against a given app.
+    private static var frameInterval: TimeInterval {
+        let framesPerSecond = Double(Defaults.windowAnimationFramesPerSecond.value)
+        return 1.0 / min(max(framesPerSecond, minimumFramesPerSecond), maximumFramesPerSecond)
     }
 
     /// Ease-out quadratic: decelerating, with a gentle enough opening that the first frame doesn't

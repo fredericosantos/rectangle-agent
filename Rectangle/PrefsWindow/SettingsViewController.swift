@@ -21,6 +21,10 @@ class SettingsViewController: NSViewController {
     @IBOutlet weak var checkForUpdatesAutomaticallyCheckbox: NSButton!
     @IBOutlet weak var checkForUpdatesButton: NSButton!
     @IBOutlet weak var gapSlider: NSSlider!
+    @IBOutlet weak var animationDurationSlider: NSSlider!
+    @IBOutlet weak var animationDurationLabel: NSTextField!
+    @IBOutlet weak var animationFpsSlider: NSSlider!
+    @IBOutlet weak var animationFpsLabel: NSTextField!
     @IBOutlet weak var gapLabel: NSTextField!
     @IBOutlet weak var cursorAcrossCheckbox: NSButton!
     @IBOutlet weak var useCursorScreenDetectionCheckbox: NSButton!
@@ -91,6 +95,22 @@ class SettingsViewController: NSViewController {
         }
     }
     
+    /// The slider is in milliseconds so it can step in whole numbers; the preference is seconds.
+    @IBAction func animationDurationSliderChanged(_ sender: NSSlider) {
+        animationDurationLabel.stringValue = "\(sender.intValue) ms"
+        let seconds = Float(sender.intValue) / 1000
+        if seconds != Defaults.windowAnimationDuration.value {
+            Defaults.windowAnimationDuration.value = seconds
+        }
+    }
+
+    @IBAction func animationFpsSliderChanged(_ sender: NSSlider) {
+        animationFpsLabel.stringValue = "\(sender.intValue) fps"
+        if Float(sender.intValue) != Defaults.windowAnimationFramesPerSecond.value {
+            Defaults.windowAnimationFramesPerSecond.value = Float(sender.intValue)
+        }
+    }
+
     @IBAction func toggleCursorMove(_ sender: NSButton) {
         let newSetting: Bool = sender.state == .on
         Defaults.moveCursorAcrossDisplays.enabled = newSetting
@@ -456,6 +476,16 @@ class SettingsViewController: NSViewController {
         gapSlider.intValue = Int32(Defaults.gapSize.value)
         gapLabel.stringValue = "\(gapSlider.intValue) px"
         gapSlider.isContinuous = true
+
+        animationDurationSlider.intValue = Int32((Defaults.windowAnimationDuration.value * 1000).rounded())
+        animationDurationLabel.stringValue = "\(animationDurationSlider.intValue) ms"
+        animationDurationSlider.isContinuous = true
+
+        animationFpsSlider.minValue = AnimatedWindowMover.minimumFramesPerSecond
+        animationFpsSlider.maxValue = AnimatedWindowMover.maximumFramesPerSecond
+        animationFpsSlider.intValue = Int32(Defaults.windowAnimationFramesPerSecond.value)
+        animationFpsLabel.stringValue = "\(animationFpsSlider.intValue) fps"
+        animationFpsSlider.isContinuous = true
         
         cursorAcrossCheckbox.state = Defaults.moveCursorAcrossDisplays.userEnabled ? .on : .off
 
