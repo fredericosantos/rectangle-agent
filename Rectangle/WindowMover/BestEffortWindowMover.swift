@@ -51,7 +51,24 @@ class BestEffortWindowMover: WindowMover {
     func moveWindowRect(_ windowRect: CGRect, frameOfScreen: CGRect, visibleFrameOfScreen: CGRect, frontmostWindowElement: AccessibilityElement?, action: WindowAction?) {
         guard let currentWindowRect: CGRect = frontmostWindowElement?.frame else { return }
 
-        let adjustedWindowRect = Self.clamped(currentWindowRect, to: visibleFrameOfScreen, action: action)
+        var adjustedWindowRect = currentWindowRect
+
+        /// The window did not end up the size it was asked for, so it was placed by an origin that
+        /// assumed a width or height it never took. Re-anchor it to the edge the action pointed
+        /// at, exactly as a fully fixed-size window would be.
+        ///
+        /// An app that resists resizing on only one axis — Settings is fixed-width but resizable
+        /// vertically — is not "fixed size" by `isResizable()`, so it comes through here rather
+        /// than the fixed-size chain. Without this it drifts on every repeat of a right-side
+        /// action, chasing the 1/2, 2/3 and 1/3 origins while keeping the same width. The axis
+        /// that did take the requested size re-aligns to the same place it already occupies, so
+        /// applying both is harmless.
+        if currentWindowRect.size != windowRect.size {
+            adjustedWindowRect = CenteringFixedSizedWindowMover.aligned(currentWindowRect, in: windowRect,
+                                                                       visibleFrameOfScreen: visibleFrameOfScreen)
+        }
+
+        adjustedWindowRect = Self.clamped(adjustedWindowRect, to: visibleFrameOfScreen, action: action)
 
         if !currentWindowRect.equalTo(adjustedWindowRect) {
             frontmostWindowElement?.setFrame(adjustedWindowRect)

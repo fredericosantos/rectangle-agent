@@ -155,6 +155,41 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(placed.midX, middle.midX, accuracy: 0.5)
     }
 
+    /// Cycling a right-side action through 1/2, 2/3 and 1/3 changes the proposed area's width but
+    /// never its right edge. A window that refuses to resize must therefore land in the same
+    /// place every time — the drift this is guarding against was a window chasing each proposed
+    /// origin while keeping one width.
+    func testRepeatedRightSideActionsDoNotMoveAnUnresizableWidth() {
+        let window = CGRect(x: 0, y: 0, width: 700, height: 400)
+
+        let placements = [0.5, 2.0 / 3.0, 1.0 / 3.0].map { fraction -> CGRect in
+            let width = 1600 * fraction
+            let area = CGRect(x: 1600 - width + gap, y: gap, width: width - gap * 2, height: 1000 - gap * 2)
+            return CenteringFixedSizedWindowMover.aligned(window, in: area, visibleFrameOfScreen: visibleFrame)
+        }
+
+        for placement in placements.dropFirst() {
+            XCTAssertEqual(placement.origin.x, placements[0].origin.x, accuracy: 0.5)
+        }
+    }
+
+    /// Cycling a centre action walks through concentric areas of different widths. They share a
+    /// midpoint, so a window that refuses to resize must stay put rather than shuffle around
+    /// inside them.
+    func testRepeatedCenterActionsDoNotMoveAnUnresizableWidth() {
+        let window = CGRect(x: 0, y: 0, width: 700, height: 400)
+
+        let placements = [0.5, 2.0 / 3.0, 1.0 / 3.0].map { fraction -> CGRect in
+            let width = 1600 * fraction
+            let area = CGRect(x: (1600 - width) / 2, y: 200, width: width, height: 600)
+            return CenteringFixedSizedWindowMover.aligned(window, in: area, visibleFrameOfScreen: visibleFrame)
+        }
+
+        for placement in placements.dropFirst() {
+            XCTAssertEqual(placement.origin.x, placements[0].origin.x, accuracy: 0.5)
+        }
+    }
+
     /// A window wider than the area it is sent to still has to respect the edge it was sent
     /// toward — centering an oversized window breaks the gap on both sides at once.
     func testOversizedFixedSizeWindowStillHugsTheRightEdge() {
