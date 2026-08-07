@@ -18,10 +18,10 @@ import Cocoa
 /// So this only animates. `WindowManager` runs the standard chain in `completion`, once the
 /// window has arrived, and everything downstream sees a real frame.
 ///
-/// Every frame is a real resize: one or two synchronous Accessibility writes, each an IPC into
-/// the owning app, which re-lays-out its content at every intermediate size. The animation is
-/// therefore only ever as smooth as the target app is responsive, and the write count per frame
-/// is the main thing under our control. Keep it at two.
+/// Every frame is a real resize: one synchronous Accessibility write, an IPC into the owning app,
+/// which re-lays-out its content at every intermediate size. The animation is therefore only ever
+/// as smooth as the target app is responsive, and the write count per frame is the main thing
+/// under our control.
 class AnimatedWindowMover {
 
     static let shared = AnimatedWindowMover()
@@ -80,9 +80,14 @@ class AnimatedWindowMover {
             return
         }
 
-        /// A pure move needs no size write, which halves the per-frame cost.
+        /// A pure move needs no size write at all.
         let animatesSize = startRect.size != targetRect.size
         let startTime = CACurrentMediaTime()
+
+        /// When both attributes animate, they take turns: one AX write per frame, alternating.
+        /// Each attribute therefore advances at half the frame rate, and the composed rect is
+        /// always one frame stale on whichever attribute did not just move.
+        var writesPosition = true
 
         let timer = Timer(timeInterval: Self.frameInterval(from: startRect, to: targetRect),
                           repeats: true) { [weak self] timer in
@@ -100,10 +105,14 @@ class AnimatedWindowMover {
                 return
             }
 
-            windowElement.setAnimationFrame(Self.interpolate(from: startRect,
-                                                             to: targetRect,
-                                                             progress: progress),
-                                            adjustSize: animatesSize)
+            let rect = Self.interpolate(from: startRect, to: targetRect, progress: progress)
+
+            if animatesSize, !writesPosition {
+                windowElement.setAnimationSize(rect.size)
+            } else {
+                windowElement.setAnimationPosition(rect.origin)
+            }
+            writesPosition.toggle()
         }
 
         /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.
