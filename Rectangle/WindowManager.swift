@@ -156,7 +156,7 @@ class WindowManager {
         let currentFrame = frontmostWindowElement.frame
         if let achievableSize = frontmostWindowElement.achievableSize(for: calcResult.rect.screenFlipped.size),
            achievableSize == currentFrame.size,
-           animationTarget(for: resultParameters).equalTo(currentFrame) {
+           destination(for: resultParameters).equalTo(currentFrame) {
             Logger.log("Window is already at its destination and cannot resize further")
             recordAction(windowId: windowId, resultingRect: currentFrame, action: calcResult.resultingAction, subAction: calcResult.resultingSubAction)
             return
@@ -168,7 +168,7 @@ class WindowManager {
         /// than as a mover in the chain.
         if !Defaults.windowAnimation.userDisabled {
             AnimatedWindowMover.shared.animate(frontmostWindowElement,
-                                               to: animationTarget(for: resultParameters),
+                                               to: destination(for: resultParameters),
                                                duration: TimeInterval(Defaults.windowAnimationDuration.value)) { [weak self] in
                 self?.applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
             }
@@ -178,13 +178,19 @@ class WindowManager {
         applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
     }
 
-    /// Where the window will actually come to rest, which is what the animation has to aim at.
+    /// Where the window will actually come to rest.
+    ///
+    /// Used both to aim the animation and to drive the mover chain. Handing the chain the
+    /// proposed rect instead means `StandardWindowMover` writes an origin computed for a size the
+    /// window may not accept, and `BestEffortWindowMover` corrects it a moment later — two writes
+    /// with a screen refresh between them, so the window visibly flicks through the wrong
+    /// position for a frame on arrival.
     ///
     /// For a resizable window that is the proposed rect. A fixed-size window keeps its own size
     /// and gets centered inside the proposed rect instead, so animating towards the proposed rect
     /// would travel to the wrong place and snap on the final move. Non-resizable windows are worth
     /// animating precisely because only their origin changes — the cheap case for the animator.
-    private func animationTarget(for result: ResultParameters) -> CGRect {
+    private func destination(for result: ResultParameters) -> CGRect {
         let proposedRect = result.calcResult.rect.screenFlipped
 
         var currentRect = result.windowElement.frame
@@ -240,7 +246,9 @@ class WindowManager {
         ? fixedSizeWindowMoverChain
         : standardWindowMoverChain
 
-        let newRect = result.calcResult.rect.screenFlipped
+        /// The real destination, not the proposed rect: see `destination(for:)`. Writing the
+        /// proposed origin and letting BestEffortWindowMover correct it costs a visible frame.
+        let newRect = destination(for: result)
         
         for windowMover in windowMoverChain {
             windowMover.moveWindowRect(newRect,
