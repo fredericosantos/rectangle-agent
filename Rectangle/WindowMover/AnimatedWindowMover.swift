@@ -28,6 +28,9 @@ class AnimatedWindowMover {
 
     private static let fallbackFramesPerSecond = 60.0
 
+    /// Ticks per display refresh — see `frameInterval`.
+    private static let oversample = 2.0
+
     private static let screenDetection = ScreenDetection()
 
     /// Keyed by `AccessibilityElement`, which hashes on the wrapped `AXUIElement`. Keying on
@@ -84,10 +87,11 @@ class AnimatedWindowMover {
         let animatesSize = startRect.size != targetRect.size
         let startTime = CACurrentMediaTime()
 
-        /// When both attributes animate, they take turns: one AX write per frame, alternating.
-        /// Each attribute therefore advances at half the frame rate, and the composed rect is
-        /// always one frame stale on whichever attribute did not just move.
-        var writesPosition = true
+        /// Frames actually delivered, and the time spent inside AX writes. The two together give
+        /// the ceiling: a frame cannot arrive faster than its writes complete, so the mean write
+        /// cost is the real cap on frame rate, not the timer interval. Logged on completion.
+        var frames = 0
+        var writeTime: TimeInterval = 0
 
         let timer = Timer(timeInterval: Self.frameInterval(from: startRect, to: targetRect),
                           repeats: true) { [weak self] timer in
@@ -99,6 +103,9 @@ class AnimatedWindowMover {
             guard progress < 1.0 else {
                 timer.invalidate()
                 self?.animations.removeValue(forKey: windowElement)
+                Self.logFrameRate(frames: frames,
+                                  writeTime: writeTime,
+                                  elapsed: CACurrentMediaTime() - startTime)
                 /// The caller's authoritative `setFrame` lands the window exactly, and does the
                 /// size/position/size dance and the enhanced-UI bracketing that a real move needs.
                 completion()
@@ -106,13 +113,18 @@ class AnimatedWindowMover {
             }
 
             let rect = Self.interpolate(from: startRect, to: targetRect, progress: progress)
+            let writeStart = CACurrentMediaTime()
 
-            if animatesSize, !writesPosition {
+            /// Resize before moving. A size write pins the window's top-left, so resizing first
+            /// grows or shrinks against the origin the window already has, and the move then
+            /// carries the finished size to where it belongs.
+            if animatesSize {
                 windowElement.setAnimationSize(rect.size)
-            } else {
-                windowElement.setAnimationPosition(rect.origin)
             }
-            writesPosition.toggle()
+            windowElement.setAnimationPosition(rect.origin)
+
+            writeTime += CACurrentMediaTime() - writeStart
+            frames += 1
         }
 
         /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.
@@ -121,9 +133,32 @@ class AnimatedWindowMover {
         animations[windowElement] = (timer, targetRect)
     }
 
-    /// Ticks at the refresh rate of the display the window is actually on, so a 120 Hz or 240 Hz
-    /// screen animates at its own rate instead of in 60 Hz steps. A move that crosses displays
-    /// takes the faster of the two ends, since the window is visible on both while it travels.
+    /// What the animation actually managed, versus what it could have.
+    ///
+    /// `delivered` is the frame rate the window really moved at. `ceiling` is what the AX writes
+    /// alone would allow if nothing else cost anything — the hard cap, since a frame cannot arrive
+    /// faster than its own writes complete. When the two are close, the target app's IPC is the
+    /// limit and a shorter timer interval buys nothing; when delivered is far below the ceiling,
+    /// the limit is elsewhere (timer scheduling, or the display simply not refreshing that fast).
+    private static func logFrameRate(frames: Int, writeTime: TimeInterval, elapsed: TimeInterval) {
+        guard frames > 0, writeTime > 0, elapsed > 0 else { return }
+
+        Logger.log(String(format: "animation: %d frames in %.0f ms — %.0f fps delivered, "
+                                  + "%.2f ms mean in AX writes (%.0f fps ceiling)",
+                          frames, elapsed * 1000, Double(frames) / elapsed,
+                          writeTime / Double(frames) * 1000, Double(frames) / writeTime))
+    }
+
+    /// Ticks at twice the refresh rate of the display the window is actually on. A move that
+    /// crosses displays takes the faster of the two ends, since the window is visible on both
+    /// while it travels.
+    ///
+    /// Oversampling cannot make the window move more often than the display composites. What it
+    /// buys is phase: a `Timer` is not vsync-aligned, so a write scheduled at exactly the refresh
+    /// interval can consistently land just after the compositor sampled, and the window is then
+    /// always showing the previous frame. Ticking twice as often halves that worst-case latency.
+    /// It also doubles the AX traffic, so it is worth it only while `logFrameRate` shows delivered
+    /// well under the ceiling.
     private static func frameInterval(from startRect: CGRect, to targetRect: CGRect) -> TimeInterval {
         var framesPerSecond = fallbackFramesPerSecond
 
@@ -137,7 +172,7 @@ class AnimatedWindowMover {
             }
         }
 
-        return 1.0 / framesPerSecond
+        return 1.0 / (framesPerSecond * oversample)
     }
 
     /// Ease-out quadratic: decelerating, with a gentle enough opening that the first frame doesn't
