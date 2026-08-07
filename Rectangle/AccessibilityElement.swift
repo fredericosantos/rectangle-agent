@@ -237,32 +237,35 @@ class AccessibilityElement {
                       height: min(max(requestedSize.height, constraints.min.height), constraints.max.height))
     }
 
-    /// Per-frame setter for `AnimatedWindowMover`. Every AX write is a synchronous round trip to
-    /// the target app, so an animation frame does the minimum: the enhanced-UI bracketing is
-    /// hoisted out to wrap the whole animation, and the size is written only when it is actually
-    /// changing. A pure move costs one AX write per frame instead of `setFrame`'s four.
+    /// Per-frame setter for `AnimatedWindowMover`. The enhanced-UI bracketing is hoisted out to
+    /// wrap the whole animation rather than each frame, and a pure move writes only the position —
+    /// but a frame that resizes pays for all three writes, exactly as `setFrame` does.
     ///
-    /// - Parameter positionFirst: order the two writes so the window never passes through a rect
-    ///   that doesn't fit on screen. A size write pins the window's top-left and extends the
-    ///   *bottom* edge down, so growing a window that sits low on the screen asks for a rect
-    ///   hanging off the bottom, and AppKit's `constrainFrameRect(_:to:)` corrects it before the
-    ///   position write arrives — the height lags the move, and the final `setFrame` snaps it in
-    ///   at the end. Claim the space first when growing; give it up first when shrinking.
+    /// The Accessibility API has no atomic frame write, and a size write pins the window's
+    /// top-left while extending the right and bottom edges. So a frame that changes both position
+    /// and size passes through an intermediate rect no matter what, and whichever edge isn't the
+    /// anchor is transiently wrong. Three writes make the *settled* rect right regardless of
+    /// direction: the middle write fixes whatever the first one got clamped to, and the last
+    /// re-asserts it now that the window is somewhere it fits.
     ///
-    /// This is why `setFrame` writes the size twice. Intermediate frames can't afford a third
-    /// write, so they pick the right order instead.
-    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool, positionFirst: Bool) {
+    /// - Parameter growing: which end to nail down first. Growing, claim the space before
+    ///   expanding into it; shrinking, give it up before moving. Getting this backwards asks for a
+    ///   rect hanging off the screen, and AppKit's `constrainFrameRect(_:to:)` corrects it before
+    ///   the next write lands — the size lags the move and only catches up at the end.
+    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool, growing: Bool) {
         guard adjustSize else {
             position = frame.origin
             return
         }
 
-        if positionFirst {
+        if growing {
             position = frame.origin
             size = frame.size
+            position = frame.origin
         } else {
             size = frame.size
             position = frame.origin
+            size = frame.size
         }
     }
 

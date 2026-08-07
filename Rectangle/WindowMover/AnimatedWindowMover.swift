@@ -18,15 +18,23 @@ import Cocoa
 /// So this only animates. `WindowManager` runs the standard chain in `completion`, once the
 /// window has arrived, and everything downstream sees a real frame.
 ///
-/// Every frame costs one synchronous Accessibility write — an IPC into the owning app, which
-/// re-lays-out its content — so the animation is only ever as smooth as that app is responsive.
-/// The WindowServer route (SkyLight's `SLSSetWindowTransform`) has none of that cost and is what
-/// Dock.app and WindowManager.app use, but it is not available here: the WindowServer accepts a
-/// transform for a window owned by another connection, returns success, and does not composite
-/// it. Dock.app holds the only privileged connection, so reaching it means disabling SIP and
-/// injecting into Dock — what yabai does, and why its own docs list "enable window animations"
-/// under the features that require SIP. Verified on macOS 27, 2026-08-07. Accessibility is the
-/// ceiling for a normally-installed app; don't re-litigate it without new evidence.
+/// Every frame costs one to three synchronous Accessibility writes — each an IPC into the owning
+/// app, which re-lays-out its content at every intermediate size — so the animation is only ever
+/// as smooth as that app is responsive. There is also no atomic frame write in the API, so a
+/// frame that both moves and resizes always passes through an intermediate rect, and whichever
+/// edge is not the window's top-left is briefly wrong.
+///
+/// Apple's own window animations have neither problem because they do not animate window frames
+/// at all: the WindowServer transforms the window's existing backing surface and sets the real
+/// frame once, so the app lays out once and every intermediate frame is a GPU transform. That is
+/// `SLSSetWindowTransform`, and it is not available here — the WindowServer accepts a transform
+/// for a window owned by another connection, returns success, and does not composite it. Dock.app
+/// holds the only privileged connection, so reaching it means disabling SIP and injecting into
+/// Dock, which is what yabai does and why its own docs list "enable window animations" under the
+/// features that require SIP. Verified on macOS 27, 2026-08-07.
+///
+/// So the Accessibility API is the ceiling for a normally-installed app, and its per-frame cost
+/// and its lack of atomicity are structural. Don't re-litigate without new evidence.
 class AnimatedWindowMover {
 
     static let shared = AnimatedWindowMover()
@@ -93,7 +101,7 @@ class AnimatedWindowMover {
 
         let enhancedUIToRestore = inherited ?? disableEnhancedUI(windowElement)
 
-        /// Size writes are the expensive half of an AX frame update and a pure move never needs
+        /// Size writes are the expensive part of an AX frame update and a pure move never needs
         /// them, so skip them when only the origin changes.
         let animatesSize = startRect.size != targetRect.size
 
@@ -123,7 +131,7 @@ class AnimatedWindowMover {
             }
 
             let rect = Self.interpolate(from: startRect, to: targetRect, progress: progress)
-            windowElement.setAnimationFrame(rect, adjustSize: animatesSize, positionFirst: grows)
+            windowElement.setAnimationFrame(rect, adjustSize: animatesSize, growing: grows)
         }
 
         /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.
@@ -182,13 +190,22 @@ class AnimatedWindowMover {
         windowElement.enhancedUserInterface = true
     }
 
-    /// Ease-out quintic: most of the distance is covered in the first third, then a long quiet
-    /// settle. Snappier off the mark than a cubic and calmer at the end, which is the shape
-    /// macOS's own window animations have — they are spring-driven, and a spring's position
-    /// curve looks much like this.
-    static func easeOutQuint(_ t: Double) -> Double {
+    /// Ease-out quadratic: decelerating, but with a far gentler opening than a higher-order curve.
+    ///
+    /// The exponent is a wobble control, not just a matter of feel. There is no atomic frame write
+    /// in the Accessibility API, so within a frame that moves *and* resizes, whichever edge is not
+    /// the window's top-left is transiently off by that frame's travel — and an ease-out
+    /// front-loads travel into the very first frames. At 0.3 s and 120 Hz the first frame sits at
+    /// `t = 0.028`, where a quintic has already covered 13% of the distance; quadratic covers 5.5%.
+    /// That is the difference between a ~100 px lurch on the opening frame of a full-height move
+    /// and a ~40 px one.
+    ///
+    /// Raising the exponent buys a snappier start and pays for it in first-frame wobble, in that
+    /// order. Don't raise it without re-checking a maximize-height from the bottom of the screen,
+    /// which is where the artifact shows first.
+    static func easeOutQuad(_ t: Double) -> Double {
         let p = 1.0 - t
-        return 1.0 - p * p * p * p * p
+        return 1.0 - p * p
     }
 
     /// Bounce, disabled while we establish whether overshooting the origin is what makes a window
@@ -218,8 +235,8 @@ class AnimatedWindowMover {
 
     /// Origin and size both ease out monotonically — nothing travels past its target.
     static func interpolate(from startRect: CGRect, to endRect: CGRect, progress: Double) -> CGRect {
-        let origin = CGFloat(easeOutQuint(progress))
-        let size = CGFloat(easeOutQuint(progress))
+        let origin = CGFloat(easeOutQuad(progress))
+        let size = CGFloat(easeOutQuad(progress))
         return CGRect(x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * origin,
                       y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * origin,
                       width: startRect.size.width + (endRect.size.width - startRect.size.width) * size,

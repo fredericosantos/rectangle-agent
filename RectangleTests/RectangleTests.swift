@@ -39,17 +39,17 @@ class AnimatedWindowMoverTests: XCTestCase {
     /// a start that isn't the start pops, and an end that isn't the end leaves the window
     /// off-target for the authoritative move to correct visibly.
     func testEasingIsPinnedAtBothEnds() {
-        XCTAssertEqual(AnimatedWindowMover.easeOutQuint(0), 0, accuracy: 1e-12)
-        XCTAssertEqual(AnimatedWindowMover.easeOutQuint(1), 1, accuracy: 1e-12)
+        XCTAssertEqual(AnimatedWindowMover.easeOutQuad(0), 0, accuracy: 1e-12)
+        XCTAssertEqual(AnimatedWindowMover.easeOutQuad(1), 1, accuracy: 1e-12)
     }
 
     /// Ease-*out*: most of the distance is covered early.
     func testEasingDeceleratesAndIsMonotonic() {
-        XCTAssertGreaterThan(AnimatedWindowMover.easeOutQuint(0.5), 0.5)
+        XCTAssertGreaterThan(AnimatedWindowMover.easeOutQuad(0.5), 0.5)
 
         var previous = -1.0
         for step in 0...20 {
-            let value = AnimatedWindowMover.easeOutQuint(Double(step) / 20.0)
+            let value = AnimatedWindowMover.easeOutQuad(Double(step) / 20.0)
             XCTAssertGreaterThan(value, previous)
             previous = value
         }
