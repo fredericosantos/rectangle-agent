@@ -242,13 +242,28 @@ class AccessibilityElement {
     /// hoisted out to wrap the whole animation, and the size is written only when it is actually
     /// changing. A pure move costs one AX write per frame instead of `setFrame`'s four.
     ///
-    /// Intermediate frames don't need the size/position/size dance — the authoritative
-    /// `setFrame` that lands the window does that.
-    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool) {
-        if adjustSize {
-            size = frame.size
+    /// - Parameter positionFirst: order the two writes so the window never passes through a rect
+    ///   that doesn't fit on screen. A size write pins the window's top-left and extends the
+    ///   *bottom* edge down, so growing a window that sits low on the screen asks for a rect
+    ///   hanging off the bottom, and AppKit's `constrainFrameRect(_:to:)` corrects it before the
+    ///   position write arrives — the height lags the move, and the final `setFrame` snaps it in
+    ///   at the end. Claim the space first when growing; give it up first when shrinking.
+    ///
+    /// This is why `setFrame` writes the size twice. Intermediate frames can't afford a third
+    /// write, so they pick the right order instead.
+    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool, positionFirst: Bool) {
+        guard adjustSize else {
+            position = frame.origin
+            return
         }
-        position = frame.origin
+
+        if positionFirst {
+            position = frame.origin
+            size = frame.size
+        } else {
+            size = frame.size
+            position = frame.origin
+        }
     }
 
     private var childElements: [AccessibilityElement]? {

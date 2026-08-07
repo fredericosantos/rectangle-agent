@@ -206,20 +206,37 @@ class AnimatedWindowMoverTests: XCTestCase {
     }
 
     /// maximizeHeight proposes the window's own x and width with the screen's full height, so the
-    /// horizontal axis must come back untouched. It only does because the proposed area is exactly
-    /// as wide as the window — `destination` re-derives both axes for what is a vertical-only
-    /// action, and this pins the coincidence that keeps that harmless.
+    /// horizontal axis must come back untouched — including when the WindowServer reports a
+    /// maximum width narrower than the window already is. Substituting that clamped width would
+    /// make the proposed area wider than the window and slide it sideways on a vertical action.
     func testMaximizeHeightLeavesTheHorizontalAxisAlone() {
         let window = CGRect(x: 137, y: 400, width: 620, height: 300)
         let proposed = CGRect(x: window.minX, y: gap, width: window.width, height: 1000 - gap * 2)
 
-        for achievable in [proposed.size, window.size] {
+        let achievableSizes = [proposed.size,                                   // fully resizable
+                               window.size,                                     // cannot grow taller
+                               CGSize(width: 400, height: proposed.height)]      // narrower than it is
+        for achievable in achievableSizes {
             let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
                                                    achievableSize: achievable,
                                                    visibleFrameOfScreen: visibleFrame, action: nil)
-            XCTAssertEqual(placed.minX, window.minX, accuracy: 0.5)
-            XCTAssertEqual(placed.width, window.width, accuracy: 0.5)
+            XCTAssertEqual(placed.minX, window.minX, accuracy: 0.5, "achievable \(achievable)")
+            XCTAssertEqual(placed.width, window.width, accuracy: 0.5, "achievable \(achievable)")
         }
+    }
+
+    /// A half-width action does ask about the horizontal axis, so a window that cannot take the
+    /// proposed width must still be re-anchored to the edge it was sent toward.
+    func testAClampedWidthStillReanchorsWhenTheActionAsksForOne() {
+        let window = CGRect(x: 0, y: 0, width: 700, height: 400)
+        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
+
+        let placed = WindowManager.destination(proposedRect: rightHalf, currentRect: window,
+                                               achievableSize: window.size,
+                                               visibleFrameOfScreen: visibleFrame, action: nil)
+
+        XCTAssertEqual(placed.width, window.width, accuracy: 0.5)
+        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
     }
 
     /// A missing constraint query must not silently resize the window to the proposed height.

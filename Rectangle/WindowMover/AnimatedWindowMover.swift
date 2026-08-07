@@ -96,6 +96,11 @@ class AnimatedWindowMover {
         /// Size writes are the expensive half of an AX frame update and a pure move never needs
         /// them, so skip them when only the origin changes.
         let animatesSize = startRect.size != targetRect.size
+
+        /// Which way the window is heading decides the write order within a frame — see
+        /// `setAnimationFrame`. The easing is monotonic, so every frame grows if the move as a
+        /// whole grows; this is settled once rather than per frame.
+        let grows = targetRect.width > startRect.width || targetRect.height > startRect.height
         let startTime = CACurrentMediaTime()
         let frameInterval = Self.frameInterval(from: startRect, to: targetRect)
 
@@ -118,7 +123,7 @@ class AnimatedWindowMover {
             }
 
             let rect = Self.interpolate(from: startRect, to: targetRect, progress: progress)
-            windowElement.setAnimationFrame(rect, adjustSize: animatesSize)
+            windowElement.setAnimationFrame(rect, adjustSize: animatesSize, positionFirst: grows)
         }
 
         /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.

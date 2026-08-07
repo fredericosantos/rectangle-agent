@@ -217,7 +217,16 @@ class WindowManager {
         guard !currentRect.isNull else { return proposedRect }
 
         var currentRect = currentRect
-        currentRect.size = achievableSize ?? currentRect.size
+
+        /// Substitute the achievable length only on an axis the action actually asked to change.
+        /// maximizeHeight proposes the window's own x and width, so there is no horizontal
+        /// placement to decide — and a width the WindowServer clamps below the current one would
+        /// make the area wider than the window, sending `aligned` down an edge-hugging branch and
+        /// sliding the window sideways on a vertical-only action.
+        if let achievableSize {
+            if proposedRect.width != currentRect.width { currentRect.size.width = achievableSize.width }
+            if proposedRect.height != currentRect.height { currentRect.size.height = achievableSize.height }
+        }
 
         /// Placed and clamped exactly as the movers will place and clamp it after the move, so the
         /// animation travels to the window's real destination instead of being corrected on
