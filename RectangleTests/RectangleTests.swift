@@ -205,6 +205,35 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
     }
 
+    /// maximizeHeight proposes the window's own x and width with the screen's full height, so the
+    /// horizontal axis must come back untouched. It only does because the proposed area is exactly
+    /// as wide as the window — `destination` re-derives both axes for what is a vertical-only
+    /// action, and this pins the coincidence that keeps that harmless.
+    func testMaximizeHeightLeavesTheHorizontalAxisAlone() {
+        let window = CGRect(x: 137, y: 400, width: 620, height: 300)
+        let proposed = CGRect(x: window.minX, y: gap, width: window.width, height: 1000 - gap * 2)
+
+        for achievable in [proposed.size, window.size] {
+            let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
+                                                   achievableSize: achievable,
+                                                   visibleFrameOfScreen: visibleFrame, action: nil)
+            XCTAssertEqual(placed.minX, window.minX, accuracy: 0.5)
+            XCTAssertEqual(placed.width, window.width, accuracy: 0.5)
+        }
+    }
+
+    /// A missing constraint query must not silently resize the window to the proposed height.
+    func testDestinationKeepsTheCurrentSizeWhenConstraintsAreUnavailable() {
+        let window = CGRect(x: 137, y: 400, width: 620, height: 300)
+        let proposed = CGRect(x: window.minX, y: gap, width: window.width, height: 1000 - gap * 2)
+
+        let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
+                                               achievableSize: nil,
+                                               visibleFrameOfScreen: visibleFrame, action: nil)
+
+        XCTAssertEqual(placed.size, window.size)
+    }
+
     /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out
     /// its content at a size it was never asked for.
     func testSizeNeverOvershoots() {

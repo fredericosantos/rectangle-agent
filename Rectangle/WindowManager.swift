@@ -134,6 +134,13 @@ class WindowManager {
         
         let visibleFrameOfDestinationScreen = calcResult.resultingScreenFrame ?? calcResult.screen.adjustedVisibleFrame(ignoreTodo)
         let isFixedSize = (!frontmostWindowElement.isResizable() && action.resizes) || frontmostWindowElement.isSystemDialog == true
+        let proposedRect = calcResult.rect.screenFlipped
+        let achievableSize = frontmostWindowElement.achievableSize(for: proposedRect.size)
+        let destination = Self.destination(proposedRect: proposedRect,
+                                           currentRect: currentWindowRect,
+                                           achievableSize: achievableSize,
+                                           visibleFrameOfScreen: visibleFrameOfDestinationScreen,
+                                           action: action)
         let resultParameters = ResultParameters(windowId: windowId,
                                                 action: action,
                                                 windowElement: frontmostWindowElement,
@@ -141,8 +148,9 @@ class WindowManager {
                                                 usableScreens: usableScreens,
                                                 visibleFrameOfScreen: visibleFrameOfDestinationScreen,
                                                 source: parameters.source,
-                                                isFixedSize: isFixedSize)
-        
+                                                isFixedSize: isFixedSize,
+                                                destination: destination)
+
         let isMovedAcrossDisplays = usableScreens.currentScreen != calcResult.screen
 
         /// Already done. A window that cannot take the requested size and is already sitting where
@@ -153,12 +161,9 @@ class WindowManager {
         /// break a resizable window that happens to be in the right spot at the wrong size — the
         /// shortcut would appear dead. So the size has to be genuinely unreachable, not just
         /// currently wrong.
-        let currentFrame = frontmostWindowElement.frame
-        if let achievableSize = frontmostWindowElement.achievableSize(for: calcResult.rect.screenFlipped.size),
-           achievableSize == currentFrame.size,
-           destination(for: resultParameters).equalTo(currentFrame) {
+        if achievableSize == currentWindowRect.size, destination.equalTo(currentWindowRect) {
             Logger.log("Window is already at its destination and cannot resize further")
-            recordAction(windowId: windowId, resultingRect: currentFrame, action: calcResult.resultingAction, subAction: calcResult.resultingSubAction)
+            recordAction(windowId: windowId, resultingRect: currentWindowRect, action: calcResult.resultingAction, subAction: calcResult.resultingSubAction)
             return
         }
 
@@ -168,7 +173,7 @@ class WindowManager {
         /// than as a mover in the chain.
         if !Defaults.windowAnimation.userDisabled {
             AnimatedWindowMover.shared.animate(frontmostWindowElement,
-                                               to: destination(for: resultParameters),
+                                               to: destination,
                                                duration: TimeInterval(Defaults.windowAnimationDuration.value)) { [weak self] in
                 self?.applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
             }
@@ -190,25 +195,36 @@ class WindowManager {
     /// and gets centered inside the proposed rect instead, so animating towards the proposed rect
     /// would travel to the wrong place and snap on the final move. Non-resizable windows are worth
     /// animating precisely because only their origin changes — the cheap case for the animator.
-    private func destination(for result: ResultParameters) -> CGRect {
-        let proposedRect = result.calcResult.rect.screenFlipped
-
-        var currentRect = result.windowElement.frame
+    ///
+    /// Pure, and resolved once per action into `ResultParameters.destination`. It is derived from
+    /// the window's frame *before* the move, so it cannot be recomputed later: by the time the
+    /// chain runs, the animation has already moved the window, and re-deriving it there would aim
+    /// at somewhere the animation never travelled. The inputs also cost an AX frame read, a
+    /// window-id lookup and a WindowServer constraint query, none of which change mid-action.
+    ///
+    /// - Parameters:
+    ///   - currentRect: the window's frame before anything moves.
+    ///   - achievableSize: the size the WindowServer says the window will actually take, or nil
+    ///     when it could not be queried. A window pinned on one axis — Settings is fixed-width but
+    ///     resizable vertically — keeps that dimension, and aiming at the proposed rect would send
+    ///     the animation somewhere it never arrives. A window that resizes freely reports the
+    ///     proposed size straight back, so this resolves to the proposed rect for the common case.
+    static func destination(proposedRect: CGRect,
+                            currentRect: CGRect,
+                            achievableSize: CGSize?,
+                            visibleFrameOfScreen: CGRect,
+                            action: WindowAction?) -> CGRect {
         guard !currentRect.isNull else { return proposedRect }
 
-        /// Ask the WindowServer what size this window will actually take. A window pinned on one
-        /// axis — Settings is fixed-width but resizable vertically — keeps that dimension, and
-        /// aiming at the proposed rect would send the animation somewhere it never arrives.
-        /// A window that resizes freely reports the proposed size straight back, so this resolves
-        /// to the proposed rect for the common case.
-        currentRect.size = result.windowElement.achievableSize(for: proposedRect.size) ?? currentRect.size
+        var currentRect = currentRect
+        currentRect.size = achievableSize ?? currentRect.size
 
         /// Placed and clamped exactly as the movers will place and clamp it after the move, so the
         /// animation travels to the window's real destination instead of being corrected on
         /// arrival.
         let placedRect = CenteringFixedSizedWindowMover.aligned(currentRect, in: proposedRect,
-                                                               visibleFrameOfScreen: result.visibleFrameOfScreen)
-        return BestEffortWindowMover.clamped(placedRect, to: result.visibleFrameOfScreen, action: result.action)
+                                                               visibleFrameOfScreen: visibleFrameOfScreen)
+        return BestEffortWindowMover.clamped(placedRect, to: visibleFrameOfScreen, action: action)
     }
 
     /// Runs the mover chain and every post-move step that depends on where the window actually
@@ -246,12 +262,11 @@ class WindowManager {
         ? fixedSizeWindowMoverChain
         : standardWindowMoverChain
 
-        /// The real destination, not the proposed rect: see `destination(for:)`. Writing the
-        /// proposed origin and letting BestEffortWindowMover correct it costs a visible frame.
-        let newRect = destination(for: result)
-        
+        /// The real destination, not the proposed rect: see `destination(proposedRect:...)`.
+        /// Writing the proposed origin and letting BestEffortWindowMover correct it costs a
+        /// visible frame.
         for windowMover in windowMoverChain {
-            windowMover.moveWindowRect(newRect,
+            windowMover.moveWindowRect(result.destination,
                                        frameOfScreen: result.usableScreens.frameOfCurrentScreen,
                                        visibleFrameOfScreen: result.visibleFrameOfScreen,
                                        frontmostWindowElement: result.windowElement,
@@ -301,6 +316,9 @@ class WindowManager {
         let visibleFrameOfScreen: CGRect
         let source: ExecutionSource
         let isFixedSize: Bool
+        /// Where the window comes to rest — see `WindowManager.destination(for:...)`. Resolved
+        /// before anything moves, because it is derived from the window's pre-move frame.
+        let destination: CGRect
     }
 }
 
