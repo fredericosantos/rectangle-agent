@@ -26,6 +26,7 @@ class SettingsViewController: NSViewController {
     @IBOutlet weak var animationFpsSlider: NSSlider!
     @IBOutlet weak var animationFpsLabel: NSTextField!
     @IBOutlet weak var animationEasingPopUpButton: NSPopUpButton!
+    @IBOutlet weak var animationCheckbox: NSButton!
     @IBOutlet weak var gapLabel: NSTextField!
     @IBOutlet weak var cursorAcrossCheckbox: NSButton!
     @IBOutlet weak var useCursorScreenDetectionCheckbox: NSButton!
@@ -110,6 +111,21 @@ class SettingsViewController: NSViewController {
         if Float(sender.intValue) != Defaults.windowAnimationFramesPerSecond.value {
             Defaults.windowAnimationFramesPerSecond.value = Float(sender.intValue)
         }
+    }
+
+    @IBAction func toggleWindowAnimation(_ sender: NSButton) {
+        Defaults.windowAnimation.enabled = sender.state == .on
+        updateAnimationControls()
+    }
+
+    /// The curve, duration and frame rate only mean anything while the animation is on.
+    private func updateAnimationControls() {
+        let enabled = !Defaults.windowAnimation.userDisabled
+        animationDurationSlider.isEnabled = enabled
+        animationFpsSlider.isEnabled = enabled
+        animationEasingPopUpButton.isEnabled = enabled
+        animationDurationLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
+        animationFpsLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
     }
 
     @IBAction func animationEasingChanged(_ sender: NSPopUpButton) {
@@ -501,6 +517,9 @@ class SettingsViewController: NSViewController {
             animationEasingPopUpButton.lastItem?.tag = easing.rawValue
         }
         animationEasingPopUpButton.selectItem(withTag: Defaults.windowAnimationEasing.value.rawValue)
+
+        animationCheckbox.state = Defaults.windowAnimation.userDisabled ? .off : .on
+        updateAnimationControls()
         
         cursorAcrossCheckbox.state = Defaults.moveCursorAcrossDisplays.userEnabled ? .on : .off
 
