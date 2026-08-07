@@ -178,8 +178,9 @@ class WindowManager {
         /// window bigger than the proposed area centres to a position that hangs off the screen,
         /// and without matching the clamp here the animation would fly there and then be yanked
         /// back — the snap this design exists to avoid.
-        let centeredRect = CenteringFixedSizedWindowMover.centered(currentRect, in: proposedRect)
-        return BestEffortWindowMover.clamped(centeredRect, to: result.visibleFrameOfScreen, action: result.action)
+        let placedRect = CenteringFixedSizedWindowMover.aligned(currentRect, in: proposedRect,
+                                                               visibleFrameOfScreen: result.visibleFrameOfScreen)
+        return BestEffortWindowMover.clamped(placedRect, to: result.visibleFrameOfScreen, action: result.action)
     }
 
     /// Runs the mover chain and every post-move step that depends on where the window actually

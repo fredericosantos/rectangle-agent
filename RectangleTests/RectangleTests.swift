@@ -104,30 +104,66 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(peak - 1.0, 0.05, accuracy: 0.003, "bounce should overshoot ~5% of travel")
     }
 
-    /// `WindowManager.animationTarget` and `CenteringFixedSizedWindowMover` both depend on this
-    /// producing the same rect — if they disagree, a fixed-size window animates to one place and
-    /// lands in another.
-    func testFixedSizeWindowCentersInProposedRect() {
+    /// The gap Rectangle inserts between a window and the screen edge. `alignedOrigin` treats an
+    /// area within this distance of the visible frame as being against that edge.
+    private var gap: CGFloat { CGFloat(Defaults.gapSize.value) }
+
+    /// A screen-sized visible frame in bottom-left coordinates, matching what the movers receive.
+    private var visibleFrame: CGRect { CGRect(x: 0, y: 0, width: 1600, height: 1000) }
+
+    /// A fixed-size window sent to the right half must sit against the right edge of that half,
+    /// not float in the middle of it. This is the case that reads as broken: the window looks
+    /// like it ignored the command.
+    func testFixedSizeWindowHugsTheRightEdge() {
         let window = CGRect(x: 0, y: 0, width: 400, height: 300)
-        let proposed = CGRect(x: 1000, y: 500, width: 800, height: 700)
+        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
 
-        let centered = CenteringFixedSizedWindowMover.centered(window, in: proposed)
+        let placed = CenteringFixedSizedWindowMover.aligned(window, in: rightHalf, visibleFrameOfScreen: visibleFrame)
 
-        XCTAssertEqual(centered.size, window.size, "a fixed-size window must keep its size")
-        XCTAssertEqual(centered.midX, proposed.midX, accuracy: 0.5)
-        XCTAssertEqual(centered.midY, proposed.midY, accuracy: 0.5)
+        XCTAssertEqual(placed.size, window.size, "a fixed-size window must keep its size")
+        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
+        XCTAssertEqual(visibleFrame.maxX - placed.maxX, gap, accuracy: 0.5, "gap must survive")
     }
 
-    /// A window already the width of the proposed area keeps its x — the mover only recentres the
-    /// axes whose dimension differs.
-    func testFixedSizeWindowLeavesMatchingAxisAlone() {
-        let window = CGRect(x: 42, y: 0, width: 800, height: 300)
-        let proposed = CGRect(x: 1000, y: 500, width: 800, height: 700)
+    func testFixedSizeWindowHugsTheLeftEdge() {
+        let window = CGRect(x: 1200, y: 0, width: 400, height: 300)
+        let leftHalf = CGRect(x: gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
 
-        let centered = CenteringFixedSizedWindowMover.centered(window, in: proposed)
+        let placed = CenteringFixedSizedWindowMover.aligned(window, in: leftHalf, visibleFrameOfScreen: visibleFrame)
 
-        XCTAssertEqual(centered.origin.x, 42)
-        XCTAssertEqual(centered.midY, proposed.midY, accuracy: 0.5)
+        XCTAssertEqual(placed.minX, leftHalf.minX, accuracy: 0.5)
+        XCTAssertEqual(placed.minX - visibleFrame.minX, gap, accuracy: 0.5, "gap must survive")
+    }
+
+    /// An area spanning both edges is a maximize, where centering is the right answer.
+    func testFixedSizeWindowCentersWhenAreaSpansBothEdges() {
+        let window = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let full = CGRect(x: gap, y: gap, width: 1600 - gap * 2, height: 1000 - gap * 2)
+
+        let placed = CenteringFixedSizedWindowMover.aligned(window, in: full, visibleFrameOfScreen: visibleFrame)
+
+        XCTAssertEqual(placed.midX, full.midX, accuracy: 0.5)
+    }
+
+    /// An area touching neither edge is a centering action, so centering is right there too.
+    func testFixedSizeWindowCentersWhenAreaTouchesNeitherEdge() {
+        let window = CGRect(x: 0, y: 0, width: 200, height: 300)
+        let middle = CGRect(x: 600, y: 300, width: 400, height: 400)
+
+        let placed = CenteringFixedSizedWindowMover.aligned(window, in: middle, visibleFrameOfScreen: visibleFrame)
+
+        XCTAssertEqual(placed.midX, middle.midX, accuracy: 0.5)
+    }
+
+    /// A window wider than the area it is sent to still has to respect the edge it was sent
+    /// toward — centering an oversized window breaks the gap on both sides at once.
+    func testOversizedFixedSizeWindowStillHugsTheRightEdge() {
+        let window = CGRect(x: 0, y: 0, width: 1000, height: 300)
+        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
+
+        let placed = CenteringFixedSizedWindowMover.aligned(window, in: rightHalf, visibleFrameOfScreen: visibleFrame)
+
+        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
     }
 
     /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out
