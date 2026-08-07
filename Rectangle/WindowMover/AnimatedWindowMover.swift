@@ -17,6 +17,16 @@ import Cocoa
 ///
 /// So this only animates. `WindowManager` runs the standard chain in `completion`, once the
 /// window has arrived, and everything downstream sees a real frame.
+///
+/// Every frame costs one synchronous Accessibility write — an IPC into the owning app, which
+/// re-lays-out its content — so the animation is only ever as smooth as that app is responsive.
+/// The WindowServer route (SkyLight's `SLSSetWindowTransform`) has none of that cost and is what
+/// Dock.app and WindowManager.app use, but it is not available here: the WindowServer accepts a
+/// transform for a window owned by another connection, returns success, and does not composite
+/// it. Dock.app holds the only privileged connection, so reaching it means disabling SIP and
+/// injecting into Dock — what yabai does, and why its own docs list "enable window animations"
+/// under the features that require SIP. Verified on macOS 27, 2026-08-07. Accessibility is the
+/// ceiling for a normally-installed app; don't re-litigate it without new evidence.
 class AnimatedWindowMover {
 
     static let shared = AnimatedWindowMover()
@@ -140,6 +150,14 @@ class AnimatedWindowMover {
                 framesPerSecond = Double(fastest)
             }
         }
+
+        /// Ticking above the refresh rate cannot display more frames, but it does shorten how
+        /// stale the last-applied position is when a vsync lands — our frames arrive through a
+        /// variable-latency Accessibility write, not in step with the compositor. Whether that
+        /// is perceptible is a matter of taste, hence the knob. Above 1.0 it costs proportionally
+        /// more IPC and can make a slow app worse, so it is not the default.
+        let multiplier = Double(Defaults.windowAnimationFrameRateMultiplier.value)
+        framesPerSecond *= min(max(multiplier, 0.25), 4.0)
 
         return 1.0 / framesPerSecond
     }

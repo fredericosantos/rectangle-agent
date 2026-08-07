@@ -36,6 +36,7 @@ The preferences window is purposefully slim, but there's a lot that can be modif
 - [Change the behavior of double-click window title bar](#change-the-behavior-of-double-click-window-title-bar)
 - [Change the order of displays to order by x coordinate](#change-the-order-of-displays-to-order-by-x-coordinate-for-next-and-prev-displays-commands)
 - [Enable window animations](#enable-window-animations)
+- [Animation frame rate](#animation-frame-rate)
 
 ## Keyboard Shortcuts
 
@@ -555,3 +556,19 @@ Durations are capped at 2 seconds. Setting `0` disables the animation.
 Animations are skipped automatically when "Reduce motion" is enabled in System Settings > Accessibility > Display, and for windows that can't be resized (system dialogs and fixed-size windows), which are always positioned instantly.
 
 Note that windows are animated through the Accessibility API, which sends a separate request to the target app for every frame. Apps that are slow to redraw may look worse animated than they do moving instantly.
+
+## Animation frame rate
+
+Animations tick at the refresh rate of the display the window is on. This multiplies that rate — `2.0` on a 120 Hz display ticks at 240 Hz. Clamped to 0.25–4.0.
+
+Ticking above the refresh rate cannot show more frames, but it shortens how stale the window's position is when each refresh lands. It also costs proportionally more Accessibility calls, which can make slow apps worse.
+
+```bash
+defaults write com.knollsoft.Rectangle2 windowAnimationFrameRateMultiplier -float 2.0
+```
+
+Back to the display's native rate:
+
+```bash
+defaults write com.knollsoft.Rectangle2 windowAnimationFrameRateMultiplier -float 1.0
+```
