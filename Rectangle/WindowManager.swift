@@ -149,9 +149,9 @@ class WindowManager {
         /// history, warp the cursor, and check for a clamped cross-display resize — all of which
         /// need the window to have finished moving, so the animation runs ahead of it rather
         /// than as a mover in the chain.
-        if !isFixedSize, !Defaults.windowAnimation.userDisabled {
+        if !Defaults.windowAnimation.userDisabled {
             AnimatedWindowMover.shared.animate(frontmostWindowElement,
-                                               to: calcResult.rect.screenFlipped,
+                                               to: animationTarget(for: resultParameters),
                                                duration: TimeInterval(Defaults.windowAnimationDuration.value)) { [weak self] in
                 self?.applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
             }
@@ -159,6 +159,22 @@ class WindowManager {
         }
 
         applyAndFinish(result: resultParameters, isMovedAcrossDisplays: isMovedAcrossDisplays)
+    }
+
+    /// Where the window will actually come to rest, which is what the animation has to aim at.
+    ///
+    /// For a resizable window that is the proposed rect. A fixed-size window keeps its own size
+    /// and gets centered inside the proposed rect instead, so animating towards the proposed rect
+    /// would travel to the wrong place and snap on the final move. Non-resizable windows are worth
+    /// animating precisely because only their origin changes — the cheap case for the animator.
+    private func animationTarget(for result: ResultParameters) -> CGRect {
+        let proposedRect = result.calcResult.rect.screenFlipped
+        guard result.isFixedSize else { return proposedRect }
+
+        let currentRect = result.windowElement.frame
+        guard !currentRect.isNull else { return proposedRect }
+
+        return CenteringFixedSizedWindowMover.centered(currentRect, in: proposedRect)
     }
 
     /// Runs the mover chain and every post-move step that depends on where the window actually
