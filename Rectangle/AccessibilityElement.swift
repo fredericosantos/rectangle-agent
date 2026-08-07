@@ -237,36 +237,15 @@ class AccessibilityElement {
                       height: min(max(requestedSize.height, constraints.min.height), constraints.max.height))
     }
 
-    /// Per-frame setter for `AnimatedWindowMover`. The enhanced-UI bracketing is hoisted out to
-    /// wrap the whole animation rather than each frame, and a pure move writes only the position —
-    /// but a frame that resizes pays for all three writes, exactly as `setFrame` does.
-    ///
-    /// The Accessibility API has no atomic frame write, and a size write pins the window's
-    /// top-left while extending the right and bottom edges. So a frame that changes both position
-    /// and size passes through an intermediate rect no matter what, and whichever edge isn't the
-    /// anchor is transiently wrong. Three writes make the *settled* rect right regardless of
-    /// direction: the middle write fixes whatever the first one got clamped to, and the last
-    /// re-asserts it now that the window is somewhere it fits.
-    ///
-    /// - Parameter growing: which end to nail down first. Growing, claim the space before
-    ///   expanding into it; shrinking, give it up before moving. Getting this backwards asks for a
-    ///   rect hanging off the screen, and AppKit's `constrainFrameRect(_:to:)` corrects it before
-    ///   the next write lands — the size lags the move and only catches up at the end.
-    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool, growing: Bool) {
-        guard adjustSize else {
-            position = frame.origin
-            return
-        }
-
-        if growing {
-            position = frame.origin
-            size = frame.size
-            position = frame.origin
-        } else {
-            size = frame.size
-            position = frame.origin
+    /// Per-frame setter for `AnimatedWindowMover`: the fewest AX writes that can express a frame.
+    /// `setFrame`'s size/position/size and its enhanced-UI bracketing are deliberately not here —
+    /// the authoritative move at the end of the animation does both, and paying for them 36 times
+    /// on the way costs more than it fixes.
+    func setAnimationFrame(_ frame: CGRect, adjustSize: Bool) {
+        if adjustSize {
             size = frame.size
         }
+        position = frame.origin
     }
 
     private var childElements: [AccessibilityElement]? {
