@@ -2885,6 +2885,42 @@
                                                     <real value="3.4028234663852886e+38"/>
                                                 </customSpacing>
                                             </stackView>
+                                            <stackView distribution="fill" orientation="horizontal" alignment="top" spacing="10" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="aE1-00-003">
+                                                <rect key="frame" x="0.0" y="334" width="500" height="20"/>
+                                                <subviews>
+                                                    <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="751" verticalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="aE1-tf-003">
+                                                        <rect key="frame" x="-2" y="2" width="193" height="16"/>
+                                                        <textFieldCell key="cell" lineBreakMode="clipping" title="Window animation curve" id="aE1-tc-003">
+                                                            <font key="font" metaFont="system"/>
+                                                            <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                        </textFieldCell>
+                                                    </textField>
+                                                    <popUpButton verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="aEP-00-003">
+                                                        <rect key="frame" x="195" y="0.0" width="180" height="20"/>
+                                                        <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="aEI-00-003" id="aEC-00-003">
+                                                            <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                                                            <font key="font" metaFont="menu"/>
+                                                            <menu key="menu" title="OtherViews" id="aEM-00-003">
+                                                                <items>
+                                                                    <menuItem title="Quadratic" state="on" id="aEI-00-003"/>
+                                                                </items>
+                                                            </menu>
+                                                        </popUpButtonCell>
+                                                        <connections>
+                                                            <action selector="animationEasingChanged:" target="yhc-gS-h02" id="aEA-00-003"/>
+                                                        </connections>
+                                                    </popUpButton>
+                                                </subviews>
+                                                <visibilityPriorities>
+                                                    <integer value="1000"/>
+                                                    <integer value="1000"/>
+                                                </visibilityPriorities>
+                                                <customSpacing>
+                                                    <real value="3.4028234663852886e+38"/>
+                                                    <real value="3.4028234663852886e+38"/>
+                                                </customSpacing>
+                                            </stackView>
                                             <stackView distribution="fill" orientation="horizontal" alignment="top" spacing="10" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="aD1-00-001">
                                                 <rect key="frame" x="0.0" y="334" width="500" height="16"/>
                                                 <subviews>
@@ -3493,6 +3529,7 @@
                         <outlet property="animationDurationLabel" destination="aDL-00-001" id="oADL-0-001"/>
                         <outlet property="animationFpsSlider" destination="aFS-00-002" id="oAF-00-002"/>
                         <outlet property="animationFpsLabel" destination="aFL-00-002" id="oAFL-0-002"/>
+                        <outlet property="animationEasingPopUpButton" destination="aEP-00-003" id="oAE-00-003"/>
                         <outlet property="hideMenuBarIconCheckbox" destination="wBT-R4-q9s" id="bkO-zn-yAZ"/>
                         <outlet property="launchOnLoginCheckbox" destination="eQJ-O3-a8H" id="iF3-bq-l1j"/>
                         <outlet property="reflowTodoShortcutView" destination="QTZ-pv-mwo" id="VYl-Tv-gFy"/>

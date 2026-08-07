@@ -25,6 +25,7 @@ class SettingsViewController: NSViewController {
     @IBOutlet weak var animationDurationLabel: NSTextField!
     @IBOutlet weak var animationFpsSlider: NSSlider!
     @IBOutlet weak var animationFpsLabel: NSTextField!
+    @IBOutlet weak var animationEasingPopUpButton: NSPopUpButton!
     @IBOutlet weak var gapLabel: NSTextField!
     @IBOutlet weak var cursorAcrossCheckbox: NSButton!
     @IBOutlet weak var useCursorScreenDetectionCheckbox: NSButton!
@@ -109,6 +110,11 @@ class SettingsViewController: NSViewController {
         if Float(sender.intValue) != Defaults.windowAnimationFramesPerSecond.value {
             Defaults.windowAnimationFramesPerSecond.value = Float(sender.intValue)
         }
+    }
+
+    @IBAction func animationEasingChanged(_ sender: NSPopUpButton) {
+        guard let easing = WindowAnimationEasing(rawValue: sender.selectedTag()) else { return }
+        Defaults.windowAnimationEasing.value = easing
     }
 
     @IBAction func toggleCursorMove(_ sender: NSButton) {
@@ -486,6 +492,15 @@ class SettingsViewController: NSViewController {
         animationFpsSlider.intValue = Int32(Defaults.windowAnimationFramesPerSecond.value)
         animationFpsLabel.stringValue = "\(animationFpsSlider.intValue) fps"
         animationFpsSlider.isContinuous = true
+
+        /// Built in code rather than listed in the storyboard, so the menu cannot drift out of
+        /// sync with the enum when a curve is added or removed.
+        animationEasingPopUpButton.removeAllItems()
+        for easing in WindowAnimationEasing.allCases {
+            animationEasingPopUpButton.addItem(withTitle: easing.name)
+            animationEasingPopUpButton.lastItem?.tag = easing.rawValue
+        }
+        animationEasingPopUpButton.selectItem(withTag: Defaults.windowAnimationEasing.value.rawValue)
         
         cursorAcrossCheckbox.state = Defaults.moveCursorAcrossDisplays.userEnabled ? .on : .off
 

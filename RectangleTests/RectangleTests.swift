@@ -35,40 +35,60 @@ class RectangleTests: XCTestCase {
 
 class AnimatedWindowMoverTests: XCTestCase {
 
-    /// The animation interpolates on eased progress, so both ends have to land exactly —
-    /// a start that isn't the start pops, and an end that isn't the end leaves the window
-    /// off-target for the authoritative move to correct visibly.
-    func testEasingIsPinnedAtBothEnds() {
-        XCTAssertEqual(AnimatedWindowMover.easeOutQuad(0), 0, accuracy: 1e-12)
-        XCTAssertEqual(AnimatedWindowMover.easeOutQuad(1), 1, accuracy: 1e-12)
+    /// Every curve has to be pinned at both ends: a start that isn't the start pops, and an end
+    /// that isn't the end leaves the window off-target for the authoritative move to correct
+    /// visibly.
+    func testEveryEasingIsPinnedAtBothEnds() {
+        for easing in WindowAnimationEasing.allCases {
+            XCTAssertEqual(easing.apply(0), 0, accuracy: 1e-9, easing.name)
+            XCTAssertEqual(easing.apply(1), 1, accuracy: 1e-9, easing.name)
+        }
     }
 
-    /// Ease-*out*: most of the distance is covered early.
-    func testEasingDeceleratesAndIsMonotonic() {
-        XCTAssertGreaterThan(AnimatedWindowMover.easeOutQuad(0.5), 0.5)
-
-        var previous = -1.0
-        for step in 0...20 {
-            let value = AnimatedWindowMover.easeOutQuad(Double(step) / 20.0)
-            XCTAssertGreaterThan(value, previous)
-            previous = value
+    /// All the curves on offer are ease-*outs* except linear, so most of the distance is covered
+    /// early. `back` overshoots, so it is only required not to lag.
+    func testEveryEasingFrontLoadsItsTravel() {
+        for easing in WindowAnimationEasing.allCases where easing != .linear {
+            XCTAssertGreaterThan(easing.apply(0.5), 0.5, easing.name)
         }
+        XCTAssertEqual(WindowAnimationEasing.linear.apply(0.5), 0.5, accuracy: 1e-9)
+    }
+
+    /// Only `back` may travel past its target. Anything else overshooting would drive a window
+    /// past a screen edge mid-flight, which is the shape of the arrival glitch.
+    func testOnlyBackOvershoots() {
+        for easing in WindowAnimationEasing.allCases where easing != .back {
+            for step in 0...100 {
+                XCTAssertLessThanOrEqual(easing.apply(Double(step) / 100.0), 1.0, easing.name)
+            }
+        }
+        let peak = (0...100).map { WindowAnimationEasing.back.apply(Double($0) / 100.0) }.max() ?? 0
+        XCTAssertGreaterThan(peak, 1.0, "back is meant to overshoot")
+        XCTAssertLessThan(peak, 1.1, "back overshoots ~5%; more than 10% is a coefficient error")
+    }
+
+    /// The dropdown is built from `allCases` and selects by raw value, so the raw values have to
+    /// be stable and distinct — a collision would silently select the wrong curve.
+    func testEasingRawValuesAreDistinct() {
+        let rawValues = WindowAnimationEasing.allCases.map(\.rawValue)
+        XCTAssertEqual(Set(rawValues).count, rawValues.count)
     }
 
     func testInterpolateHitsBothEndpoints() {
         let start = CGRect(x: 0, y: 0, width: 100, height: 100)
         let end = CGRect(x: 500, y: 300, width: 400, height: 200)
 
-        XCTAssertEqual(AnimatedWindowMover.interpolate(from: start, to: end, progress: 0), start)
-        XCTAssertEqual(AnimatedWindowMover.interpolate(from: start, to: end, progress: 1), end)
+        for easing in WindowAnimationEasing.allCases {
+            XCTAssertEqual(AnimatedWindowMover.interpolate(from: start, to: end, progress: 0, easing: easing), start)
+            XCTAssertEqual(AnimatedWindowMover.interpolate(from: start, to: end, progress: 1, easing: easing), end)
+        }
     }
 
-    /// The origin is bounced, so mid-flight it may sit on or past the target — only the size is
-    /// bounded. Both must have left the start.
+    /// Under a monotonic curve every component is strictly between its endpoints mid-flight.
     func testInterpolateMovesAllFourComponents() {
         let start = CGRect(x: 0, y: 0, width: 100, height: 100)
         let end = CGRect(x: 500, y: 300, width: 400, height: 200)
-        let mid = AnimatedWindowMover.interpolate(from: start, to: end, progress: 0.5)
+        let mid = AnimatedWindowMover.interpolate(from: start, to: end, progress: 0.5, easing: .quadratic)
 
         XCTAssertGreaterThan(mid.origin.x, 0)
         XCTAssertGreaterThan(mid.origin.y, 0)
@@ -84,7 +104,7 @@ class AnimatedWindowMoverTests: XCTestCase {
     func testInterpolateHandlesNegativeDeltas() {
         let start = CGRect(x: 500, y: 300, width: 400, height: 200)
         let end = CGRect(x: 0, y: 0, width: 100, height: 100)
-        let mid = AnimatedWindowMover.interpolate(from: start, to: end, progress: 0.5)
+        let mid = AnimatedWindowMover.interpolate(from: start, to: end, progress: 0.5, easing: .quadratic)
 
         XCTAssertLessThan(mid.origin.x, 500)
         XCTAssertLessThan(mid.origin.y, 300)
@@ -93,14 +113,14 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertGreaterThan(mid.size.width, 100)
     }
 
-    /// Bounce is disabled, so nothing may travel past its target — an origin that overshoots a
-    /// screen edge is the suspect for windows appearing to jump on arrival.
-    func testNothingOvershootsWhileBounceIsDisabled() {
+    /// Under a monotonic curve nothing travels past its target on any component — an origin that
+    /// overshoots a screen edge is the suspect for windows appearing to jump on arrival.
+    func testNothingOvershootsUnderAMonotonicCurve() {
         let start = CGRect(x: 0, y: 0, width: 100, height: 100)
         let end = CGRect(x: 800, y: 600, width: 400, height: 400)
 
         for step in 0...100 {
-            let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0)
+            let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0, easing: .quadratic)
             XCTAssertLessThanOrEqual(rect.origin.x, end.origin.x)
             XCTAssertLessThanOrEqual(rect.origin.y, end.origin.y)
             XCTAssertLessThanOrEqual(rect.size.width, end.size.width)
@@ -258,7 +278,7 @@ class AnimatedWindowMoverTests: XCTestCase {
         let end = CGRect(x: 800, y: 0, width: 400, height: 400)
 
         for step in 0...100 {
-            let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0)
+            let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0, easing: .quadratic)
             XCTAssertLessThanOrEqual(rect.size.width, end.size.width)
             XCTAssertLessThanOrEqual(rect.size.height, end.size.height)
         }

@@ -7,6 +7,78 @@
 
 import Cocoa
 
+/// The curve an animated window move follows, as a user preference.
+///
+/// All of these are ease-*outs*: fast off the mark, settling at the end. That is the right shape
+/// for a window that is being thrown somewhere, and an ease-in would make every action feel
+/// sluggish to start. `linear` is included mostly as a reference point.
+///
+/// The exponent is not only a matter of feel. There is no atomic frame write in the Accessibility
+/// API, so a frame that moves *and* resizes is briefly wrong on whichever edge is not the window's
+/// top-left, by that frame's travel — and an ease-out front-loads travel, making the opening frame
+/// the worst one. Steeper curves start snappier and wobble more. The `firstFrameTravel` figures
+/// below are that cost, measured for the first frame of a 0.2 s move at 60 fps.
+enum WindowAnimationEasing: Int, CaseIterable {
+    case linear = 0
+    case quadratic = 1
+    case cubic = 2
+    case quintic = 3
+    case sine = 4
+    case exponential = 5
+    case back = 6
+
+    /// `t` runs 0...1 and the result must be pinned to exactly 0 and 1 at the ends, or the window
+    /// starts or finishes somewhere it shouldn't and the authoritative move corrects it visibly.
+    func apply(_ t: Double) -> Double {
+        let p = 1.0 - t
+
+        switch self {
+        case .linear:
+            return t
+        case .quadratic:
+            return 1.0 - p * p
+        case .cubic:
+            return 1.0 - p * p * p
+        case .quintic:
+            return 1.0 - p * p * p * p * p
+        case .sine:
+            return sin(t * .pi / 2)
+        case .exponential:
+            return t >= 1.0 ? 1.0 : 1.0 - pow(2, -10 * t)
+        case .back:
+            /// Overshoots the target and settles back onto it. `c1` is the back-easing
+            /// coefficient, not the overshoot itself: peak overshoot is
+            /// `1 + (c1+1)q³ + c1q²` at `q = -2c1 / 3(c1+1)`, which for 1.17 is ~5% of the
+            /// travel. The classic value is 1.70158, or ~10%.
+            ///
+            /// Overshoot carries the *origin* past its target, so a window landing against a
+            /// screen edge travels beyond it before settling. Anything that clamps it there shows
+            /// up as a glitch on arrival.
+            let c1 = 1.17
+            let q = t - 1.0
+            return 1.0 + (c1 + 1.0) * q * q * q + c1 * q * q
+        }
+    }
+
+    /// How far the first frame of a 0.2 s move at 60 fps travels, as a fraction of the whole. The
+    /// wobble described above is proportional to this.
+    var firstFrameTravel: Double {
+        apply(1.0 / 60.0 / 0.2)
+    }
+
+    var name: String {
+        switch self {
+        case .linear: return "Linear"
+        case .quadratic: return "Quadratic"
+        case .cubic: return "Cubic"
+        case .quintic: return "Quintic"
+        case .sine: return "Sine"
+        case .exponential: return "Exponential"
+        case .back: return "Back (overshoots)"
+        }
+    }
+}
+
 /// Paints the intermediate frames of a window move before the authoritative move happens.
 ///
 /// Deliberately *not* a `WindowMover`. The mover chain is synchronous, and `WindowManager`
@@ -158,22 +230,14 @@ class AnimatedWindowMover {
         return 1.0 / min(max(framesPerSecond, minimumFramesPerSecond), maximumFramesPerSecond)
     }
 
-    /// Ease-out quadratic: decelerating, with a gentle enough opening that the first frame doesn't
-    /// lurch. The exponent is not only a matter of feel — the Accessibility API has no atomic
-    /// frame write, so a frame that moves *and* resizes is briefly wrong on whichever edge is not
-    /// the window's top-left, by that frame's travel. An ease-out front-loads travel, so the first
-    /// frame is the worst one: at 0.3 s and 120 Hz a quintic has already covered 13% of the
-    /// distance, a quadratic 5.5%.
-    ///
-    /// Raise it for a snappier start and pay in first-frame wobble, in that order.
-    static func easeOutQuad(_ t: Double) -> Double {
-        let p = 1.0 - t
-        return 1.0 - p * p
-    }
-
-    /// Origin and size both ease out monotonically — nothing travels past its target.
-    static func interpolate(from startRect: CGRect, to endRect: CGRect, progress: Double) -> CGRect {
-        let eased = CGFloat(easeOutQuad(progress))
+    /// Both origin and size follow the configured curve — see `WindowAnimationEasing`. Only
+    /// `.back` travels past its target, and it does so on both: a size overshoot is not a squash,
+    /// it is a real resize, so the app re-lays-out its content at a size it was never asked for.
+    static func interpolate(from startRect: CGRect,
+                            to endRect: CGRect,
+                            progress: Double,
+                            easing: WindowAnimationEasing = Defaults.windowAnimationEasing.value) -> CGRect {
+        let eased = CGFloat(easing.apply(progress))
         return CGRect(x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * eased,
                       y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * eased,
                       width: startRect.size.width + (endRect.size.width - startRect.size.width) * eased,
