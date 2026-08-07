@@ -151,14 +151,6 @@ class AnimatedWindowMover {
             }
         }
 
-        /// Ticking above the refresh rate cannot display more frames, but it does shorten how
-        /// stale the last-applied position is when a vsync lands — our frames arrive through a
-        /// variable-latency Accessibility write, not in step with the compositor. Whether that
-        /// is perceptible is a matter of taste, hence the knob. Above 1.0 it costs proportionally
-        /// more IPC and can make a slow app worse, so it is not the default.
-        let multiplier = Double(Defaults.windowAnimationFrameRateMultiplier.value)
-        framesPerSecond *= min(max(multiplier, 0.25), 4.0)
-
         return 1.0 / framesPerSecond
     }
 
@@ -185,17 +177,19 @@ class AnimatedWindowMover {
         windowElement.enhancedUserInterface = true
     }
 
-    /// Ease-out cubic, for deceleration into the target.
-    static func easeOutCubic(_ t: Double) -> Double {
-        let p = t - 1.0
-        return p * p * p + 1.0
+    /// Ease-out quintic: most of the distance is covered in the first third, then a long quiet
+    /// settle. Snappier off the mark than a cubic and calmer at the end, which is the shape
+    /// macOS's own window animations have — they are spring-driven, and a spring's position
+    /// curve looks much like this.
+    static func easeOutQuint(_ t: Double) -> Double {
+        let p = 1.0 - t
+        return 1.0 - p * p * p * p * p
     }
 
     /// Back-easing coefficient, not the overshoot itself — peak overshoot works out to roughly
-    /// `c1 / 27` of the travel distance. 1.0 gives about 3.7%, which reads as a bounce without
-    /// looking like a mis-drop. The classic value is 1.70158 (~10%), far too much for a window
-    /// crossing a whole screen.
-    private static let overshoot = 1.0
+    /// `c1 / 27` of the travel distance. 0.5 gives about 1.9%: present, but subtle enough that a
+    /// window crossing a screen doesn't look mis-dropped. The classic value is 1.70158 (~10%).
+    private static let overshoot = 0.5
 
     /// Ease-out-back: overshoots the target, then settles back onto it. Pinned to exactly 0 and 1
     /// at the ends, so the window still starts and finishes where it should.
@@ -213,7 +207,7 @@ class AnimatedWindowMover {
     /// The origin bounces, the size does not.
     static func interpolate(from startRect: CGRect, to endRect: CGRect, progress: Double) -> CGRect {
         let origin = CGFloat(easeOutBack(progress))
-        let size = CGFloat(easeOutCubic(progress))
+        let size = CGFloat(easeOutQuint(progress))
         return CGRect(x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * origin,
                       y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * origin,
                       width: startRect.size.width + (endRect.size.width - startRect.size.width) * size,

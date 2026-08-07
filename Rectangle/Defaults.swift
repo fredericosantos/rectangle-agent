@@ -97,8 +97,7 @@ class Defaults {
     static let internalTilingNotified = BoolDefault(key: "internalTilingNotified")
     static let screensOrderedByX = OptionalBoolDefault(key: "screensOrderedByX")
     static let windowAnimation = OptionalBoolDefault(key: "windowAnimation")
-    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.2)
-    static let windowAnimationFrameRateMultiplier = FloatDefault(key: "windowAnimationFrameRateMultiplier", defaultValue: 1.0)
+    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.24)
     
     static var array: [Default] = [
         launchOnLogin,
@@ -182,8 +181,7 @@ class Defaults {
         systemWideMouseDownApps,
         screensOrderedByX,
         windowAnimation,
-        windowAnimationDuration,
-        windowAnimationFrameRateMultiplier
+        windowAnimationDuration
     ]
 }
 
