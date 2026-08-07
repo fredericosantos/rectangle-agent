@@ -532,10 +532,10 @@ To re-enable them:
 defaults write com.knollsoft.Rectangle2 windowAnimation -int 1
 ```
 
-You can also customize the animation duration. The value is in seconds. Default is 0.2.
+You can also customize the animation duration. The value is in seconds. Default is 0.3.
 
 ```bash
-defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.2
+defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.3
 ```
 
 For a faster animation:
@@ -547,7 +547,7 @@ defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.1
 For a slower, more noticeable animation:
 
 ```bash
-defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.3
+defaults write com.knollsoft.Rectangle2 windowAnimationDuration -float 0.5
 ```
 
 Durations are capped at 2 seconds. Setting `0` disables the animation.

@@ -99,9 +99,9 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(AnimatedWindowMover.easeOutBack(0), 0, accuracy: 1e-12)
         XCTAssertEqual(AnimatedWindowMover.easeOutBack(1), 1, accuracy: 1e-12)
 
-        let peak = (1...99).map { AnimatedWindowMover.easeOutBack(Double($0) / 100.0) }.max() ?? 0
-        XCTAssertGreaterThan(peak, 1.0, "should travel past the target")
-        XCTAssertLessThan(peak, 1.25, "overshoot this large reads as a glitch")
+        /// Sampled finely: the peak sits near t = 0.63 and a coarse sweep would understate it.
+        let peak = (1...999).map { AnimatedWindowMover.easeOutBack(Double($0) / 1000.0) }.max() ?? 0
+        XCTAssertEqual(peak - 1.0, 0.05, accuracy: 0.003, "bounce should overshoot ~5% of travel")
     }
 
     /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out

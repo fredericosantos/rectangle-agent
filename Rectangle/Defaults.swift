@@ -97,7 +97,7 @@ class Defaults {
     static let internalTilingNotified = BoolDefault(key: "internalTilingNotified")
     static let screensOrderedByX = OptionalBoolDefault(key: "screensOrderedByX")
     static let windowAnimation = OptionalBoolDefault(key: "windowAnimation")
-    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.24)
+    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.3)
     
     static var array: [Default] = [
         launchOnLogin,

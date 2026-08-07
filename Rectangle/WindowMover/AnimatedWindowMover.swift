@@ -186,10 +186,12 @@ class AnimatedWindowMover {
         return 1.0 - p * p * p * p * p
     }
 
-    /// Back-easing coefficient, not the overshoot itself — peak overshoot works out to roughly
-    /// `c1 / 27` of the travel distance. 0.5 gives about 1.9%: present, but subtle enough that a
-    /// window crossing a screen doesn't look mis-dropped. The classic value is 1.70158 (~10%).
-    private static let overshoot = 0.5
+    /// Back-easing coefficient, not the overshoot itself. Peak overshoot is
+    /// `f(p) = 1 + (c1+1)p³ + c1p²` evaluated at `p = -2c1 / 3(c1+1)`; 1.17 puts it at ~5.0% of
+    /// the travel distance. There is no clean closed form for the inverse, so this is solved by
+    /// hand — `testEaseOutBackOvershootsThenSettles` pins the result so a future edit can't drift
+    /// it silently. The classic value is 1.70158 (~10%).
+    private static let overshoot = 1.17
 
     /// Ease-out-back: overshoots the target, then settles back onto it. Pinned to exactly 0 and 1
     /// at the ends, so the window still starts and finishes where it should.
