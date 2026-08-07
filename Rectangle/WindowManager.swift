@@ -145,6 +145,23 @@ class WindowManager {
         
         let isMovedAcrossDisplays = usableScreens.currentScreen != calcResult.screen
 
+        /// Already done. A window that cannot take the requested size and is already sitting where
+        /// that size belongs has nowhere to go, and cycling an action through 1/2, 2/3 and 1/3
+        /// would otherwise jitter it in place on every press.
+        ///
+        /// Both halves of the test matter. Skipping merely because the size does not match would
+        /// break a resizable window that happens to be in the right spot at the wrong size — the
+        /// shortcut would appear dead. So the size has to be genuinely unreachable, not just
+        /// currently wrong.
+        let currentFrame = frontmostWindowElement.frame
+        if let achievableSize = frontmostWindowElement.achievableSize(for: calcResult.rect.screenFlipped.size),
+           achievableSize == currentFrame.size,
+           animationTarget(for: resultParameters).equalTo(currentFrame) {
+            Logger.log("Window is already at its destination and cannot resize further")
+            recordAction(windowId: windowId, resultingRect: currentFrame, action: calcResult.resultingAction, subAction: calcResult.resultingSubAction)
+            return
+        }
+
         /// Animate first, then apply. `applyAndFinish` samples the live window frame to record
         /// history, warp the cursor, and check for a clamped cross-display resize — all of which
         /// need the window to have finished moving, so the animation runs ahead of it rather
