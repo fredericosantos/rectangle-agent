@@ -93,15 +93,19 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertGreaterThan(mid.size.width, 100)
     }
 
-    /// The bounce must overshoot the target and come back, and must still land exactly on it —
-    /// an end that isn't the end leaves the window visibly off-target.
-    func testEaseOutBackOvershootsThenSettles() {
-        XCTAssertEqual(AnimatedWindowMover.easeOutBack(0), 0, accuracy: 1e-12)
-        XCTAssertEqual(AnimatedWindowMover.easeOutBack(1), 1, accuracy: 1e-12)
+    /// Bounce is disabled, so nothing may travel past its target — an origin that overshoots a
+    /// screen edge is the suspect for windows appearing to jump on arrival.
+    func testNothingOvershootsWhileBounceIsDisabled() {
+        let start = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let end = CGRect(x: 800, y: 600, width: 400, height: 400)
 
-        /// Sampled finely: the peak sits near t = 0.63 and a coarse sweep would understate it.
-        let peak = (1...999).map { AnimatedWindowMover.easeOutBack(Double($0) / 1000.0) }.max() ?? 0
-        XCTAssertEqual(peak - 1.0, 0.05, accuracy: 0.003, "bounce should overshoot ~5% of travel")
+        for step in 0...100 {
+            let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0)
+            XCTAssertLessThanOrEqual(rect.origin.x, end.origin.x)
+            XCTAssertLessThanOrEqual(rect.origin.y, end.origin.y)
+            XCTAssertLessThanOrEqual(rect.size.width, end.size.width)
+            XCTAssertLessThanOrEqual(rect.size.height, end.size.height)
+        }
     }
 
     /// The gap Rectangle inserts between a window and the screen edge. `alignedOrigin` treats an

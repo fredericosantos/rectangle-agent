@@ -186,29 +186,34 @@ class AnimatedWindowMover {
         return 1.0 - p * p * p * p * p
     }
 
+    /// Bounce, disabled while we establish whether overshooting the origin is what makes a window
+    /// appear to jump at a screen edge. Overshoot carries the origin *past* the target, so a
+    /// window landing against an edge travels beyond it before settling, and anything that clamps
+    /// it there shows up as a glitch.
+    ///
+    /// To restore: put `easeOutBack` back on the origin in `interpolate`.
+    ///
     /// Back-easing coefficient, not the overshoot itself. Peak overshoot is
     /// `f(p) = 1 + (c1+1)p³ + c1p²` evaluated at `p = -2c1 / 3(c1+1)`; 1.17 puts it at ~5.0% of
-    /// the travel distance. There is no clean closed form for the inverse, so this is solved by
-    /// hand — `testEaseOutBackOvershootsThenSettles` pins the result so a future edit can't drift
-    /// it silently. The classic value is 1.70158 (~10%).
-    private static let overshoot = 1.17
+    /// the travel distance. There is no clean closed form for the inverse, so it was solved by
+    /// hand. The classic value is 1.70158 (~10%).
+//    private static let overshoot = 1.17
+//
+//    /// Ease-out-back: overshoots the target, then settles back onto it. Pinned to exactly 0 and 1
+//    /// at the ends, so the window still starts and finishes where it should.
+//    ///
+//    /// Applied to the window's origin only — never its size. A size overshoot is not a squash, it
+//    /// is a real resize, so the app re-lays-out its content at every intermediate size.
+//    static func easeOutBack(_ t: Double) -> Double {
+//        let c1 = overshoot
+//        let c3 = c1 + 1.0
+//        let p = t - 1.0
+//        return 1.0 + c3 * p * p * p + c1 * p * p
+//    }
 
-    /// Ease-out-back: overshoots the target, then settles back onto it. Pinned to exactly 0 and 1
-    /// at the ends, so the window still starts and finishes where it should.
-    ///
-    /// Applied to the window's origin only — never its size. A size overshoot is not a squash, it
-    /// is a real resize, so the app re-lays-out its content at every intermediate size. See
-    /// `frameFor(progress:)`.
-    static func easeOutBack(_ t: Double) -> Double {
-        let c1 = overshoot
-        let c3 = c1 + 1.0
-        let p = t - 1.0
-        return 1.0 + c3 * p * p * p + c1 * p * p
-    }
-
-    /// The origin bounces, the size does not.
+    /// Origin and size both ease out monotonically — nothing travels past its target.
     static func interpolate(from startRect: CGRect, to endRect: CGRect, progress: Double) -> CGRect {
-        let origin = CGFloat(easeOutBack(progress))
+        let origin = CGFloat(easeOutQuint(progress))
         let size = CGFloat(easeOutQuint(progress))
         return CGRect(x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * origin,
                       y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * origin,
