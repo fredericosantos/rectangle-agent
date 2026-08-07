@@ -104,6 +104,32 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(peak - 1.0, 0.05, accuracy: 0.003, "bounce should overshoot ~5% of travel")
     }
 
+    /// `WindowManager.animationTarget` and `CenteringFixedSizedWindowMover` both depend on this
+    /// producing the same rect — if they disagree, a fixed-size window animates to one place and
+    /// lands in another.
+    func testFixedSizeWindowCentersInProposedRect() {
+        let window = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let proposed = CGRect(x: 1000, y: 500, width: 800, height: 700)
+
+        let centered = CenteringFixedSizedWindowMover.centered(window, in: proposed)
+
+        XCTAssertEqual(centered.size, window.size, "a fixed-size window must keep its size")
+        XCTAssertEqual(centered.midX, proposed.midX, accuracy: 0.5)
+        XCTAssertEqual(centered.midY, proposed.midY, accuracy: 0.5)
+    }
+
+    /// A window already the width of the proposed area keeps its x — the mover only recentres the
+    /// axes whose dimension differs.
+    func testFixedSizeWindowLeavesMatchingAxisAlone() {
+        let window = CGRect(x: 42, y: 0, width: 800, height: 300)
+        let proposed = CGRect(x: 1000, y: 500, width: 800, height: 700)
+
+        let centered = CenteringFixedSizedWindowMover.centered(window, in: proposed)
+
+        XCTAssertEqual(centered.origin.x, 42)
+        XCTAssertEqual(centered.midY, proposed.midY, accuracy: 0.5)
+    }
+
     /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out
     /// its content at a size it was never asked for.
     func testSizeNeverOvershoots() {

@@ -13,32 +13,46 @@ import Foundation
  */
 
 class BestEffortWindowMover: WindowMover {
-    func moveWindowRect(_ windowRect: CGRect, frameOfScreen: CGRect, visibleFrameOfScreen: CGRect, frontmostWindowElement: AccessibilityElement?, action: WindowAction?) {
-        guard let currentWindowRect: CGRect = frontmostWindowElement?.frame else { return }
-        if action?.allowedToExtendOutsideCurrentScreenArea == true && !NSScreen.screensHaveSeparateSpaces { return }
-        
-        var adjustedWindowRect: CGRect = currentWindowRect
-        
+
+    /// Pulls a window back inside the screen area, honouring the configured gap.
+    ///
+    /// Shared with `WindowManager`: the animation has to travel to the position this would
+    /// produce, or the clamp fires after the animation and the window visibly snaps.
+    /// Returns the rect unchanged when the action is allowed to extend past the screen.
+    static func clamped(_ windowRect: CGRect, to visibleFrameOfScreen: CGRect, action: WindowAction?) -> CGRect {
+        if action?.allowedToExtendOutsideCurrentScreenArea == true && !NSScreen.screensHaveSeparateSpaces {
+            return windowRect
+        }
+
+        var adjustedWindowRect: CGRect = windowRect
+
         if adjustedWindowRect.minX < visibleFrameOfScreen.minX {
-            
+
             adjustedWindowRect.origin.x = visibleFrameOfScreen.minX
-            
+
         } else if adjustedWindowRect.minX + adjustedWindowRect.width > visibleFrameOfScreen.minX + visibleFrameOfScreen.width {
-            
+
             adjustedWindowRect.origin.x = visibleFrameOfScreen.minX + visibleFrameOfScreen.width - (adjustedWindowRect.width) - CGFloat(Defaults.gapSize.value)
         }
-        
+
         adjustedWindowRect = adjustedWindowRect.screenFlipped
         if adjustedWindowRect.minY < visibleFrameOfScreen.minY {
-            
+
             adjustedWindowRect.origin.y = visibleFrameOfScreen.minY
-            
+
         } else if adjustedWindowRect.minY + adjustedWindowRect.height > visibleFrameOfScreen.minY + visibleFrameOfScreen.height {
-            
+
             adjustedWindowRect.origin.y = visibleFrameOfScreen.minY + visibleFrameOfScreen.height - (adjustedWindowRect.height) - CGFloat(Defaults.gapSize.value)
         }
-        
-        adjustedWindowRect = adjustedWindowRect.screenFlipped
+
+        return adjustedWindowRect.screenFlipped
+    }
+
+    func moveWindowRect(_ windowRect: CGRect, frameOfScreen: CGRect, visibleFrameOfScreen: CGRect, frontmostWindowElement: AccessibilityElement?, action: WindowAction?) {
+        guard let currentWindowRect: CGRect = frontmostWindowElement?.frame else { return }
+
+        let adjustedWindowRect = Self.clamped(currentWindowRect, to: visibleFrameOfScreen, action: action)
+
         if !currentWindowRect.equalTo(adjustedWindowRect) {
             frontmostWindowElement?.setFrame(adjustedWindowRect)
         }

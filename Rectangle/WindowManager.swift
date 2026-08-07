@@ -174,7 +174,12 @@ class WindowManager {
         let currentRect = result.windowElement.frame
         guard !currentRect.isNull else { return proposedRect }
 
-        return CenteringFixedSizedWindowMover.centered(currentRect, in: proposedRect)
+        /// Clamped exactly as `BestEffortWindowMover` will clamp it after the move. A fixed-size
+        /// window bigger than the proposed area centres to a position that hangs off the screen,
+        /// and without matching the clamp here the animation would fly there and then be yanked
+        /// back — the snap this design exists to avoid.
+        let centeredRect = CenteringFixedSizedWindowMover.centered(currentRect, in: proposedRect)
+        return BestEffortWindowMover.clamped(centeredRect, to: result.visibleFrameOfScreen, action: result.action)
     }
 
     /// Runs the mover chain and every post-move step that depends on where the window actually
