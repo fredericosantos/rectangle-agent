@@ -18,10 +18,10 @@ import Cocoa
 /// So this only animates. `WindowManager` runs the standard chain in `completion`, once the
 /// window has arrived, and everything downstream sees a real frame.
 ///
-/// Every frame is a real resize: one or two synchronous Accessibility writes, each an IPC into
-/// the owning app, which re-lays-out its content at every intermediate size. The animation is
-/// therefore only ever as smooth as the target app is responsive, and the write count per frame
-/// is the main thing under our control. Keep it at two.
+/// Every frame is a real resize: one synchronous Accessibility write, an IPC into the owning app,
+/// which re-lays-out its content at every intermediate size. The animation is therefore only ever
+/// as smooth as the target app is responsive, and the write count per frame is the main thing
+/// under our control. Keep it at one — see the note on `animatesSize` in `start`.
 class AnimatedWindowMover {
 
     static let shared = AnimatedWindowMover()
@@ -69,8 +69,23 @@ class AnimatedWindowMover {
             return
         }
 
-        /// A pure move needs no size write, which halves the per-frame cost.
+        /// Never animate both attributes at once.
+        ///
+        /// A size write pins the window's top-left and extends the opposite edges, so a frame that
+        /// writes both a position and a size passes through an intermediate rect — the API has no
+        /// atomic frame write — and whichever edge is not the top-left is briefly wrong by that
+        /// frame's travel. Moving the origin to its destination up front and then animating only
+        /// the size leaves exactly one attribute changing per frame, so there is no intermediate
+        /// rect to be wrong, and each frame costs one IPC instead of two.
+        ///
+        /// The window jumps to its destination corner and grows into place rather than travelling
+        /// there. On a shrink it briefly overhangs the screen, since it is at the new origin while
+        /// still at the old size; the authoritative `setFrame` clears that up.
         let animatesSize = startRect.size != targetRect.size
+        if animatesSize {
+            windowElement.setAnimationPosition(targetRect.origin)
+        }
+
         let startTime = CACurrentMediaTime()
 
         let timer = Timer(timeInterval: Self.frameInterval(from: startRect, to: targetRect),
@@ -89,10 +104,12 @@ class AnimatedWindowMover {
                 return
             }
 
-            windowElement.setAnimationFrame(Self.interpolate(from: startRect,
-                                                             to: targetRect,
-                                                             progress: progress),
-                                            adjustSize: animatesSize)
+            let rect = Self.interpolate(from: startRect, to: targetRect, progress: progress)
+            if animatesSize {
+                windowElement.setAnimationSize(rect.size)
+            } else {
+                windowElement.setAnimationPosition(rect.origin)
+            }
         }
 
         /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.
