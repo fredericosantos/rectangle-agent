@@ -170,20 +170,19 @@ class WindowManager {
     private func animationTarget(for result: ResultParameters) -> CGRect {
         let proposedRect = result.calcResult.rect.screenFlipped
 
-        /// `isFixedSize` only catches windows pinned on *both* axes. One pinned axis — Settings is
-        /// fixed-width, resizable vertically — still lands somewhere other than the proposed rect,
-        /// and the Accessibility API cannot be asked which axis, so we rely on having watched it
-        /// refuse before.
-        let refusesResize = result.isFixedSize || BestEffortWindowMover.refusesResize(result.windowId)
-        guard refusesResize else { return proposedRect }
-
-        let currentRect = result.windowElement.frame
+        var currentRect = result.windowElement.frame
         guard !currentRect.isNull else { return proposedRect }
 
-        /// Clamped exactly as `BestEffortWindowMover` will clamp it after the move. A fixed-size
-        /// window bigger than the proposed area centres to a position that hangs off the screen,
-        /// and without matching the clamp here the animation would fly there and then be yanked
-        /// back — the snap this design exists to avoid.
+        /// Ask the WindowServer what size this window will actually take. A window pinned on one
+        /// axis — Settings is fixed-width but resizable vertically — keeps that dimension, and
+        /// aiming at the proposed rect would send the animation somewhere it never arrives.
+        /// A window that resizes freely reports the proposed size straight back, so this resolves
+        /// to the proposed rect for the common case.
+        currentRect.size = result.windowElement.achievableSize(for: proposedRect.size) ?? currentRect.size
+
+        /// Placed and clamped exactly as the movers will place and clamp it after the move, so the
+        /// animation travels to the window's real destination instead of being corrected on
+        /// arrival.
         let placedRect = CenteringFixedSizedWindowMover.aligned(currentRect, in: proposedRect,
                                                                visibleFrameOfScreen: result.visibleFrameOfScreen)
         return BestEffortWindowMover.clamped(placedRect, to: result.visibleFrameOfScreen, action: result.action)
