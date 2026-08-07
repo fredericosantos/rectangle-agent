@@ -237,12 +237,9 @@ class AccessibilityElement {
                       height: min(max(requestedSize.height, constraints.min.height), constraints.max.height))
     }
 
-    /// Per-frame setters for `AnimatedWindowMover`, deliberately one attribute at a time: an
-    /// animation frame writes either the position or the size, never both.
-    ///
-    /// `setFrame`'s size/position/size and its enhanced-UI bracketing are not here. The
-    /// authoritative move at the end of the animation does both, and paying for them on every
-    /// intermediate frame costs more than it fixes.
+    /// Per-frame setters for `AnimatedWindowMover`, one attribute at a time — see `Phase`.
+    /// `setFrame`'s size/position/size and enhanced-UI bracketing are deliberately absent; the
+    /// authoritative move at the end of the animation does both, once.
     func setAnimationPosition(_ origin: CGPoint) {
         position = origin
     }
