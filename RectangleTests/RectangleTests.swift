@@ -55,35 +55,6 @@ class AnimatedWindowMoverTests: XCTestCase {
         }
     }
 
-    /// Growing has to move before it resizes, so the window travels at its old smaller size and
-    /// always fits where it is going; shrinking has to do the reverse or it overhangs the screen
-    /// for the length of the animation. An attribute that isn't changing gets no phase at all.
-    func testPhasesOrderByDirectionAndSkipWhatDoesNotChange() {
-        let small = CGRect(x: 0, y: 800, width: 400, height: 200)
-        let large = CGRect(x: 600, y: 0, width: 900, height: 900)
-
-        XCTAssertEqual(AnimatedWindowMover.phases(from: small, to: large), [.position, .size])
-        XCTAssertEqual(AnimatedWindowMover.phases(from: large, to: small), [.size, .position])
-
-        let moved = CGRect(x: 600, y: 0, width: 400, height: 200)
-        XCTAssertEqual(AnimatedWindowMover.phases(from: small, to: moved), [.position])
-
-        let resized = CGRect(x: 0, y: 800, width: 900, height: 900)
-        XCTAssertEqual(AnimatedWindowMover.phases(from: small, to: resized), [.size])
-    }
-
-    /// The two phases meet at the midpoint, and have to meet at the same speed — a mismatch there
-    /// is a visible hitch halfway through the move.
-    func testTheTwoEasingsHandOverAtEqualSpeed() {
-        XCTAssertEqual(AnimatedWindowMover.easeInQuad(0), 0, accuracy: 1e-12)
-        XCTAssertEqual(AnimatedWindowMover.easeInQuad(1), 1, accuracy: 1e-12)
-
-        let h = 1e-6
-        let inSpeed = (1 - AnimatedWindowMover.easeInQuad(1 - h)) / h
-        let outSpeed = AnimatedWindowMover.easeOutQuad(h) / h
-        XCTAssertEqual(inSpeed, outSpeed, accuracy: 1e-3)
-    }
-
     func testInterpolateHitsBothEndpoints() {
         let start = CGRect(x: 0, y: 0, width: 100, height: 100)
         let end = CGRect(x: 500, y: 300, width: 400, height: 200)

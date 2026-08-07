@@ -75,7 +75,14 @@ class WindowManager {
             return
         }
         
-        let currentWindowRect: CGRect = frontmostWindowElement.frame
+        /// Where the window is *going*, if it is still animating there — see
+        /// `AnimatedWindowMover.targetFrame(for:)`. A shortcut pressed mid-animation would
+        /// otherwise be answered from a transient frame, which reads as the window having been
+        /// moved externally: the action history that drives cycling is dropped, the restore rect
+        /// is overwritten with a halfway frame, and the calculation runs off a rect that was never
+        /// a resting place.
+        let currentWindowRect = AnimatedWindowMover.shared.targetFrame(for: frontmostWindowElement)
+            ?? frontmostWindowElement.frame
         
         var lastRectangleAction = AppDelegate.windowHistory.lastRectangleActions[windowId]
         
