@@ -6,6 +6,7 @@
 //  Copyright © 2019 Ryan Hanson. All rights reserved.
 //
 
+import Cocoa
 import XCTest
 @testable import Rectangle
 
@@ -135,6 +136,11 @@ class AnimatedWindowMoverTests: XCTestCase {
     /// A screen-sized visible frame in bottom-left coordinates, matching what the movers receive.
     private var visibleFrame: CGRect { CGRect(x: 0, y: 0, width: 1600, height: 1000) }
 
+    /// `screenFlipped` measures against the real main display, so a test that asserts on y — not
+    /// just on x, where both coordinate systems agree — has to use that display's frame as its
+    /// visible frame, or the flip and the fixture disagree about where the bottom is.
+    private var mainScreenFrame: CGRect { NSScreen.screens[0].frame }
+
     /// A fixed-size window sent to the right half must sit against the right edge of that half,
     /// not float in the middle of it. This is the case that reads as broken: the window looks
     /// like it ignored the command.
@@ -238,7 +244,7 @@ class AnimatedWindowMoverTests: XCTestCase {
                                CGSize(width: 400, height: proposed.height)]      // narrower than it is
         for achievable in achievableSizes {
             let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
-                                                   achievableSize: achievable,
+                                                   isFixedSize: false, achievableSize: achievable,
                                                    visibleFrameOfScreen: visibleFrame, action: nil)
             XCTAssertEqual(placed.minX, window.minX, accuracy: 0.5, "achievable \(achievable)")
             XCTAssertEqual(placed.width, window.width, accuracy: 0.5, "achievable \(achievable)")
@@ -252,23 +258,43 @@ class AnimatedWindowMoverTests: XCTestCase {
         let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
 
         let placed = WindowManager.destination(proposedRect: rightHalf, currentRect: window,
-                                               achievableSize: window.size,
+                                               isFixedSize: false, achievableSize: window.size,
                                                visibleFrameOfScreen: visibleFrame, action: nil)
 
         XCTAssertEqual(placed.width, window.width, accuracy: 0.5)
         XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
     }
 
-    /// A missing constraint query must not silently resize the window to the proposed height.
-    func testDestinationKeepsTheCurrentSizeWhenConstraintsAreUnavailable() {
+    /// The WindowServer has no constraint record for a window it has only just seen — a freshly
+    /// opened window reports zeroes for the first seconds of its life. A resizable window must
+    /// then take the size it was asked for, exactly as upstream does with no query at all.
+    /// Falling back to the window's own size writes the size it already has: the window moves
+    /// without ever resizing until the app publishes its constraints.
+    func testUnknownConstraintsSendAResizableWindowToTheProposedRect() {
+        let screen = mainScreenFrame
         let window = CGRect(x: 137, y: 400, width: 620, height: 300)
-        let proposed = CGRect(x: window.minX, y: gap, width: window.width, height: 1000 - gap * 2)
+        let proposed = CGRect(x: screen.midX + gap, y: gap,
+                              width: screen.width / 2 - gap * 2, height: screen.height - gap * 2)
 
         let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
-                                               achievableSize: nil,
+                                               isFixedSize: false, achievableSize: nil,
+                                               visibleFrameOfScreen: screen, action: nil)
+
+        XCTAssertEqual(placed, proposed)
+    }
+
+    /// A fixed-size window keeps its own size whatever the query says, so an unknown answer still
+    /// has to place that size inside the proposed area rather than adopt the area's size.
+    func testUnknownConstraintsKeepAFixedSizeWindowsOwnSize() {
+        let window = CGRect(x: 137, y: 400, width: 620, height: 300)
+        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
+
+        let placed = WindowManager.destination(proposedRect: rightHalf, currentRect: window,
+                                               isFixedSize: true, achievableSize: nil,
                                                visibleFrameOfScreen: visibleFrame, action: nil)
 
         XCTAssertEqual(placed.size, window.size)
+        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
     }
 
     /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out

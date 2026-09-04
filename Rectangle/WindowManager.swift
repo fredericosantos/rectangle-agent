@@ -145,6 +145,7 @@ class WindowManager {
         let achievableSize = frontmostWindowElement.achievableSize(for: proposedRect.size)
         let destination = Self.destination(proposedRect: proposedRect,
                                            currentRect: currentWindowRect,
+                                           isFixedSize: isFixedSize,
                                            achievableSize: achievableSize,
                                            visibleFrameOfScreen: visibleFrameOfDestinationScreen,
                                            action: action)
@@ -211,6 +212,7 @@ class WindowManager {
     ///
     /// - Parameters:
     ///   - currentRect: the window's frame before anything moves.
+    ///   - isFixedSize: whether the window keeps its own size, i.e. which mover chain will run.
     ///   - achievableSize: the size the WindowServer says the window will actually take, or nil
     ///     when it could not be queried. A window pinned on one axis — Settings is fixed-width but
     ///     resizable vertically — keeps that dimension, and aiming at the proposed rect would send
@@ -218,12 +220,23 @@ class WindowManager {
     ///     proposed size straight back, so this resolves to the proposed rect for the common case.
     static func destination(proposedRect: CGRect,
                             currentRect: CGRect,
+                            isFixedSize: Bool,
                             achievableSize: CGSize?,
                             visibleFrameOfScreen: CGRect,
                             action: WindowAction?) -> CGRect {
         guard !currentRect.isNull else { return proposedRect }
 
-        var currentRect = currentRect
+        var sizedRect = currentRect
+
+        /// Unknown constraints must fall back to the size the action asked for, which is what the
+        /// movers would write on their own. The WindowServer has no constraint record for a window
+        /// it has only just seen — a freshly opened window reports zeroes for the first seconds of
+        /// its life — so falling back to the window's *current* size instead writes the size it
+        /// already has, and every action moves the window without resizing it until something else
+        /// makes the app publish its constraints.
+        if !isFixedSize {
+            sizedRect.size = proposedRect.size
+        }
 
         /// Substitute the achievable length only on an axis the action actually asked to change.
         /// maximizeHeight proposes the window's own x and width, so there is no horizontal
@@ -231,14 +244,14 @@ class WindowManager {
         /// make the area wider than the window, sending `aligned` down an edge-hugging branch and
         /// sliding the window sideways on a vertical-only action.
         if let achievableSize {
-            if proposedRect.width != currentRect.width { currentRect.size.width = achievableSize.width }
-            if proposedRect.height != currentRect.height { currentRect.size.height = achievableSize.height }
+            if proposedRect.width != currentRect.width { sizedRect.size.width = achievableSize.width }
+            if proposedRect.height != currentRect.height { sizedRect.size.height = achievableSize.height }
         }
 
         /// Placed and clamped exactly as the movers will place and clamp it after the move, so the
         /// animation travels to the window's real destination instead of being corrected on
         /// arrival.
-        let placedRect = CenteringFixedSizedWindowMover.aligned(currentRect, in: proposedRect,
+        let placedRect = CenteringFixedSizedWindowMover.aligned(sizedRect, in: proposedRect,
                                                                visibleFrameOfScreen: visibleFrameOfScreen)
         return BestEffortWindowMover.clamped(placedRect, to: visibleFrameOfScreen, action: action)
     }
