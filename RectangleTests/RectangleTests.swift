@@ -3873,7 +3873,10 @@ final class CrossDisplayResizeTests: XCTestCase {
             (Defaults.screenEdgeGapTop, CodableDefault(float: 0)),
             (Defaults.screenEdgeGapBottom, CodableDefault(float: 0)),
             (Defaults.combinedDisplayMode, CodableDefault(int: 2)),
-            (Defaults.todo, CodableDefault(int: 2))
+            (Defaults.todo, CodableDefault(int: 2)),
+            // The assertions below `execute` run synchronously, so the animation — which
+            // defers the whole mover chain until it has finished — has to be off.
+            (Defaults.windowAnimation, CodableDefault(int: 2))
         ]
         let savedDefaults = settings.map { ($0.0, $0.0.toCodable()) }
         defer {
