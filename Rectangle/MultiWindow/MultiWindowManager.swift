@@ -10,6 +10,19 @@ import Cocoa
 import MASShortcut
 
 class MultiWindowManager {
+
+    /// These actions deliberately do not animate, unlike the single-window ones.
+    ///
+    /// They move every window on the screen at once, and each animated frame is a synchronous
+    /// Accessibility write into the owning app. N windows multiply the per-frame write cost by N
+    /// on one run loop, so `AnimatedWindowMover`'s frame-budget guard would trip on the first
+    /// frame and collapse the whole thing back to a snap — after paying for the attempt. The
+    /// animation would also fight `cascadeWindow`, which calls `bringToFront` immediately after
+    /// `setFrame` to build up the z-order: deferring the frame write to an animation's completion
+    /// while the ordering runs ahead of it scrambles the stack the cascade is constructing.
+    ///
+    /// There is no shared per-window move to hang it off either — `tileWindow`, `cascadeWindow`,
+    /// `ReverseAllManager` and `TodoManager.moveAll` each compute a rect inline and write it.
     static func execute(parameters: ExecutionParameters) -> Bool {
         // TODO: Protocol and factory for all multi-window positioning algorithms
         switch parameters.action {
