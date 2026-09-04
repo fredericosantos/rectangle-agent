@@ -1,10 +1,4 @@
-//
-//  AccessibilityElement.swift
-//  Rectangle, Ported from Spectacle, Combined with snippets from ModMove
-//
-//  Created by Ryan Hanson on 6/12/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// AccessibilityElement.swift
 
 import Foundation
 
@@ -158,6 +152,11 @@ class AccessibilityElement {
         guard let subrole = subrole else { return nil }
         return subrole == .systemDialog
     }
+
+    var isFullScreenButton: Bool? {
+        guard let subrole = subrole else { return nil }
+        return subrole == .fullScreenButton
+    }
     
     private var position: CGPoint? {
         get {
@@ -187,6 +186,11 @@ class AccessibilityElement {
             wrappedElement.setValue(.size, newValue)
             Logger.log("AX sizing proposed: \(newValue.debugDescription), result: \(size?.debugDescription ?? "N/A")")
         }
+    }
+
+    var minimumSize: CGSize? {
+        wrappedElement.getWrappedValue(.minSize)
+            ?? wrappedElement.getWrappedValue(.minimumSize)
     }
     
     var frame: CGRect {
@@ -303,8 +307,22 @@ class AccessibilityElement {
         if let pid = pid, let info = (WindowUtil.getWindowList().first { $0.pid == pid && $0.frame == frame }) {
             return info.id
         }
+        if !frame.isNull {
+            // Last resort (#640): derive a stand-in id from the accessibility
+            // element's identity so window-id-keyed bookkeeping keeps working
+            // when macOS isn't vending real window ids. CFHash is constant for
+            // the same window across fetches and unaffected by moves/resizes.
+            Logger.log("Using a derived window id for bookkeeping")
+            return AccessibilityElement.deriveWindowId(fromElementHash: CFHash(wrappedElement))
+        }
         Logger.log("Unable to obtain window id")
         return nil
+    }
+
+    /// The high bit keeps derived ids out of the real window id space;
+    /// real ids are assigned incrementally by the window server.
+    static func deriveWindowId(fromElementHash hash: CFHashCode) -> CGWindowID {
+        CGWindowID(0x8000_0000) | (CGWindowID(truncatingIfNeeded: hash) & 0x7FFF_FFFF)
     }
     
     var pid: pid_t? {
@@ -328,6 +346,16 @@ class AccessibilityElement {
     
     var isMinimized: Bool? {
         windowElement?.wrappedElement.getValue(.minimized) as? Bool
+    }
+
+    var title: String? {
+        wrappedElement.getValue(.title) as? String
+    }
+
+    /// Caps how long AX calls through this element can block on an
+    /// unresponsive app (the systemwide default is several seconds).
+    func setMessagingTimeout(_ seconds: Float) {
+        AXUIElementSetMessagingTimeout(wrappedElement, seconds)
     }
     
     var isFullScreen: Bool? {
@@ -416,7 +444,7 @@ extension AccessibilityElement {
     
     private static func getWindowInfo(_ location: CGPoint) -> WindowInfo? {
         WindowUtil.getWindowList().first(where: {windowInfo in
-            windowInfo.level < 23 // 23 is the level of the Notification Center
+            windowInfo.level < 21 // 21 is the level of the Notification Center
             && !["Dock", "WindowManager"].contains(windowInfo.processName)
             && windowInfo.frame.contains(location)
         })
@@ -466,6 +494,25 @@ extension AccessibilityElement {
             }
             return windowElement
         }
+
+        // Last resort for when the window server isn't vending window info (#640):
+        // the frontmost app's own accessibility windows don't depend on it.
+        if let frontAppElement = getFrontApplicationElement(),
+           let windowElements = frontAppElement.windowElements {
+            let windowElement = windowElements
+                .map { (element: $0, frame: $0.frame) }
+                .filter { !$0.frame.isNull && $0.frame.contains(position) }
+                .min { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }?
+                .element
+            if let windowElement {
+                if Logger.logging, let pid = windowElement.pid {
+                    let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? ""
+                    Logger.log("Window under cursor frontmost app fallback matched: \(appName)")
+                }
+                return windowElement
+            }
+        }
+
         Logger.log("Unable to obtain the accessibility element with the specified attribute at mouse location")
         return nil
     }
@@ -475,8 +522,14 @@ extension AccessibilityElement {
         return AccessibilityElement(pid).windowElements?.first { $0.windowId == windowId }
     }
     
+    private static let excludedProcessNames: Set<String> = ["Dock", "WindowManager", "Notification Center"]
+
     static func getAllWindowElements() -> [AccessibilityElement] {
-        return WindowUtil.getWindowList().uniqueMap { $0.pid }.compactMap { AccessibilityElement($0).windowElements }.flatMap { $0 }
+        return WindowUtil.getWindowList()
+            .filter { !excludedProcessNames.contains($0.processName ?? "") }
+            .uniqueMap { $0.pid }
+            .compactMap { AccessibilityElement($0).windowElements }
+            .flatMap { $0 }
     }
 }
 

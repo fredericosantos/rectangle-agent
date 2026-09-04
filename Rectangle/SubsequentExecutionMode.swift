@@ -1,10 +1,4 @@
-//
-//  SubsequentExecutionMode.swift
-//  Rectangle
-//
-//  Created by Ryan Hanson on 8/15/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// SubsequentExecutionMode.swift
 
 import Foundation
 
@@ -14,6 +8,7 @@ enum SubsequentExecutionMode: Int {
     case none = 2
     case acrossAndResize = 3 // across monitor for right/left, spectacle resize for all else
     case cycleMonitor = 4
+    case resizeAndCycleQuadrants = 5
 }
 
 class SubsequentExecutionDefault: Default {
@@ -36,7 +31,14 @@ class SubsequentExecutionDefault: Default {
     
     var resizes: Bool {
         switch value {
-        case .resize, .acrossAndResize: return true
+        case .resize, .acrossAndResize, .resizeAndCycleQuadrants: return true
+        default: return false
+        }
+    }
+
+    var cyclesQuadrantPositions: Bool {
+        switch value {
+        case .resizeAndCycleQuadrants: return true
         default: return false
         }
     }

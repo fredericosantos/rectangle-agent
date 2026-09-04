@@ -1,10 +1,4 @@
-//
-//  SnapAreaModel.swift
-//  Rectangle
-//
-//  Created by Ryan Hanson on 8/19/22.
-//  Copyright © 2022 Ryan Hanson. All rights reserved.
-//
+/// SnapAreaModel.swift
 
 import Foundation
 
@@ -80,7 +74,7 @@ class SnapAreaModel {
             setLandscape(directional: .t, snapAreaConfig: SnapAreaConfig(compound: .topSixths))
             setLandscape(directional: .b, snapAreaConfig: SnapAreaConfig(compound: .bottomSixths))
         }
-        
+
         let ignoredSnapAreas = SnapAreaOption(rawValue: Defaults.ignoredSnapAreas.value)
         guard ignoredSnapAreas.rawValue > 0 else { return }
         

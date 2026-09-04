@@ -1,41 +1,41 @@
-//
-//  Defaults.swift
-//  Rectangle
-//
-//  Created by Ryan Hanson on 6/14/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// Defaults.swift
 
 import Cocoa
 
 class Defaults {
     static let launchOnLogin = BoolDefault(key: "launchOnLogin")
-    static let disabledApps = StringDefault(key: "disabledApps")
+    static let disabledApps = JSONDefault<Set<String>>(key: "disabledApps")
     static let hideMenuBarIcon = BoolDefault(key: "hideMenubarIcon")
     static let alternateDefaultShortcuts = BoolDefault(key: "alternateDefaultShortcuts") // switch to magnet defaults
     static let subsequentExecutionMode = SubsequentExecutionDefault()
     static let selectedCycleSizes = CycleSizesDefault()
     static let cycleSizesIsChanged = BoolDefault(key: "cycleSizesIsChanged")
+    static let cornerCycleExpansionAxis = IntEnumDefault<CornerCycleExpansionAxis>(key: "cornerCycleExpansionAxis", defaultValue: .horizontal)
+    static let cooperativeCornerResize = BoolDefault(key: "cooperativeCornerResize")
     static let allowAnyShortcut = BoolDefault(key: "allowAnyShortcut")
     static let windowSnapping = OptionalBoolDefault(key: "windowSnapping")
     static let almostMaximizeHeight = FloatDefault(key: "almostMaximizeHeight")
     static let almostMaximizeWidth = FloatDefault(key: "almostMaximizeWidth")
     static let gapSize = FloatDefault(key: "gapSize")
+    static let skipGapTopEdge = BoolDefault(key: "skipGapTopEdge")
     static let snapEdgeMarginTop = FloatDefault(key: "snapEdgeMarginTop", defaultValue: 5)
     static let snapEdgeMarginBottom = FloatDefault(key: "snapEdgeMarginBottom", defaultValue: 5)
     static let snapEdgeMarginLeft = FloatDefault(key: "snapEdgeMarginLeft", defaultValue: 5)
     static let snapEdgeMarginRight = FloatDefault(key: "snapEdgeMarginRight", defaultValue: 5)
     static let centeredDirectionalMove = OptionalBoolDefault(key: "centeredDirectionalMove")
     static let resizeOnDirectionalMove = BoolDefault(key: "resizeOnDirectionalMove")
+    static let moveFixedSizeToEdge = IntEnumDefault<EdgeAlignment>(key: "moveFixedSizeToEdge", defaultValue: .edgesAndCorners)
     static let ignoredSnapAreas = IntDefault(key: "ignoredSnapAreas")
     static let traverseSingleScreen = OptionalBoolDefault(key: "traverseSingleScreen")
     static let useCursorScreenDetection = BoolDefault(key: "useCursorScreenDetection")
-    static let minimumWindowWidth = FloatDefault(key: "minimumWindowWidth")
-    static let minimumWindowHeight = FloatDefault(key: "minimumWindowHeight")
+    static let minimumWindowWidth = DoubleDefault(key: "minimumWindowWidth", defaultValue: 0.25)
+    static let minimumWindowHeight = DoubleDefault(key: "minimumWindowHeight", defaultValue: 0.25)
     static let sizeOffset = FloatDefault(key: "sizeOffset")
     static let widthStepSize = FloatDefault(key: "widthStepSize", defaultValue: 30)
     static let unsnapRestore = OptionalBoolDefault(key: "unsnapRestore")
+    static let unsnapRestoreFromSizeChange = OptionalBoolDefault(key: "unsnapRestoreFromSizeChange")
     static let curtainChangeSize = OptionalBoolDefault(key: "curtainChangeSize")
+    static let smallerShrinksMaximizedHeight = BoolDefault(key: "smallerShrinksMaximizedHeight")
     static let relaunchOpensMenu = BoolDefault(key: "relaunchOpensMenu")
     static let obtainWindowOnClick = OptionalBoolDefault(key: "obtainWindowOnClick")
     static let screenEdgeGapTop = FloatDefault(key: "screenEdgeGapTop", defaultValue: 0)
@@ -47,6 +47,7 @@ class Defaults {
     static let lastVersion = StringDefault(key: "lastVersion")
     static let installVersion = StringDefault(key: "installVersion")
     static let showAllActionsInMenu = OptionalBoolDefault(key: "showAllActionsInMenu")
+    static let showAdditionalSizesInMenu = OptionalBoolDefault(key: "showAdditionalSizesInMenu")
     static var SUHasLaunchedBefore: Bool { UserDefaults.standard.bool(forKey: "SUHasLaunchedBefore") }
     static let footprintAlpha = FloatDefault(key: "footprintAlpha", defaultValue: 0.3)
     static let footprintBorderWidth = FloatDefault(key: "footprintBorderWidth", defaultValue: 2)
@@ -63,10 +64,16 @@ class Defaults {
     static let attemptMatchOnNextPrevDisplay = OptionalBoolDefault(key: "attemptMatchOnNextPrevDisplay")
     static let altThirdCycle = OptionalBoolDefault(key: "altThirdCycle")
     static let centerHalfCycles = OptionalBoolDefault(key: "centerHalfCycles")
+    static let cyclingOverlapOffset = OptionalBoolDefault(key: "cyclingOverlapOffset")
+    static let cyclingOverlapOffsetSize = FloatDefault(key: "cyclingOverlapOffsetSize", defaultValue: 11)
+    static let cyclingOverlapMaxCascade = IntDefault(key: "cyclingOverlapMaxCascade", defaultValue: 1)
+    static let stackBadge = OptionalBoolDefault(key: "stackBadge")
     static let fullIgnoreBundleIds = JSONDefault<[String]>(key: "fullIgnoreBundleIds")
     static let notifiedOfProblemApps = BoolDefault(key: "notifiedOfProblemApps")
     static let specifiedHeight = FloatDefault(key: "specifiedHeight", defaultValue: 1050)
     static let specifiedWidth = FloatDefault(key: "specifiedWidth", defaultValue: 1680)
+    static let horizontalSplitRatio = FloatDefault(key: "horizontalSplitRatio", defaultValue: 50)
+    static let verticalSplitRatio = FloatDefault(key: "verticalSplitRatio", defaultValue: 50)
     static let moveCursorAcrossDisplays = OptionalBoolDefault(key: "moveCursorAcrossDisplays")
     static let moveCursor = OptionalBoolDefault(key: "moveCursor")
     static let autoMaximize = OptionalBoolDefault(key: "autoMaximize")
@@ -95,12 +102,13 @@ class Defaults {
     static let systemWideMouseDown = OptionalBoolDefault(key: "systemWideMouseDown")
     static let systemWideMouseDownApps = JSONDefault<Set<String>>(key:"systemWideMouseDownApps", defaultValue: Set<String>(["org.languagetool.desktop", "com.microsoft.teams2"]))
     static let internalTilingNotified = BoolDefault(key: "internalTilingNotified")
-    static let screensOrderedByX = OptionalBoolDefault(key: "screensOrderedByX")
     static let windowAnimation = OptionalBoolDefault(key: "windowAnimation")
     static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.20)
     static let windowAnimationFramesPerSecond = FloatDefault(key: "windowAnimationFramesPerSecond", defaultValue: 60)
     static let windowAnimationEasing = IntEnumDefault<WindowAnimationEasing>(key: "windowAnimationEasing", defaultValue: .quadratic)
-    
+    static let screensOrderedByX = IntEnumDefault<ScreenOrdering>(key: "screensOrderedByX", defaultValue: .yThenMinX)
+    static let combinedDisplayMode = OptionalBoolDefault(key: "combinedDisplayMode")
+    static let greenButtonOverride = BoolDefault(key: "greenButtonOverride")
     static var array: [Default] = [
         launchOnLogin,
         disabledApps,
@@ -109,11 +117,14 @@ class Defaults {
         subsequentExecutionMode,
         selectedCycleSizes,
         cycleSizesIsChanged,
+        cornerCycleExpansionAxis,
+        cooperativeCornerResize,
         allowAnyShortcut,
         windowSnapping,
         almostMaximizeHeight,
         almostMaximizeWidth,
         gapSize,
+        skipGapTopEdge,
         snapEdgeMarginTop,
         snapEdgeMarginBottom,
         snapEdgeMarginLeft,
@@ -128,6 +139,7 @@ class Defaults {
         widthStepSize,
         unsnapRestore,
         curtainChangeSize,
+        smallerShrinksMaximizedHeight,
         relaunchOpensMenu,
         obtainWindowOnClick,
         screenEdgeGapTop,
@@ -137,6 +149,7 @@ class Defaults {
         screenEdgeGapsOnMainScreenOnly,
         screenEdgeGapTopNotch,
         showAllActionsInMenu,
+        showAdditionalSizesInMenu,
         footprintAlpha,
         footprintBorderWidth,
         footprintFade,
@@ -146,6 +159,7 @@ class Defaults {
         todoMode,
         todoApplication,
         todoSidebarWidth,
+        todoSidebarWidthUnit,
         todoSidebarSide,
         snapModifiers,
         attemptMatchOnNextPrevDisplay,
@@ -155,6 +169,8 @@ class Defaults {
         notifiedOfProblemApps,
         specifiedHeight,
         specifiedWidth,
+        horizontalSplitRatio,
+        verticalSplitRatio,
         moveCursorAcrossDisplays,
         moveCursor,
         autoMaximize,
@@ -185,7 +201,14 @@ class Defaults {
         windowAnimation,
         windowAnimationDuration,
         windowAnimationFramesPerSecond,
-        windowAnimationEasing
+        windowAnimationEasing,
+        showAdditionalSizesInMenu,
+        cyclingOverlapOffset,
+        cyclingOverlapOffsetSize,
+        cyclingOverlapMaxCascade,
+        stackBadge,
+        moveFixedSizeToEdge,
+        greenButtonOverride
     ]
 }
 
@@ -193,12 +216,14 @@ struct CodableDefault: Codable {
     let bool: Bool?
     let int: Int?
     let float: Float?
+    let double: Double?
     let string: String?
     
-    init(bool: Bool? = nil, int: Int? = nil, float: Float? = nil, string: String? = nil) {
+    init(bool: Bool? = nil, int: Int? = nil, float: Float? = nil, double: Double? = nil, string: String? = nil) {
         self.bool = bool
         self.int = int
         self.float = float
+        self.double = double
         self.string = string
     }
 }
@@ -350,6 +375,45 @@ class FloatDefault: Default {
     }
 }
 
+class DoubleDefault: Default {
+    public private(set) var key: String
+    private var initialized = false
+    private let defaultValue: Double
+
+    var value: Double {
+        didSet {
+            if initialized {
+                UserDefaults.standard.set(value, forKey: key)
+            }
+        }
+    }
+
+    init(key: String, defaultValue: Double = 0) {
+        self.key = key
+        self.defaultValue = defaultValue
+        if UserDefaults.standard.object(forKey: key) == nil {
+            value = defaultValue
+        } else {
+            value = UserDefaults.standard.double(forKey: key)
+        }
+        initialized = true
+    }
+
+    func load(from codable: CodableDefault) {
+        if let double = codable.double {
+            value = double
+        } else if let float = codable.float {
+            // Legacy float-backed defaults could not distinguish an absent value
+            // from zero; preserve their effective default when migrating.
+            value = float == 0 && defaultValue != 0 ? defaultValue : Double(float)
+        }
+    }
+
+    func toCodable() -> CodableDefault {
+        CodableDefault(double: value)
+    }
+}
+
 class IntDefault: Default {
     public private(set) var key: String
     private var initialized = false
@@ -401,10 +465,11 @@ class JSONDefault<T: Codable>: StringDefault {
     }
     
     init(key: String, defaultValue: T) {
+        super.init(key: key)
+        loadFromJSON()
         if typedValue == nil {
             typedValue = defaultValue
         }
-        super.init(key: key)
     }
     
     override func load(from codable: CodableDefault) {
@@ -425,7 +490,8 @@ class JSONDefault<T: Codable>: StringDefault {
     
     private func saveToJSON(_ obj: T?) {
         let encoder = JSONEncoder()
-        
+        encoder.outputFormatting = .sortedKeys
+
         if let jsonData = try? encoder.encode(obj) {
             let jsonString = String(data: jsonData, encoding: .utf8)
             if jsonString != value {

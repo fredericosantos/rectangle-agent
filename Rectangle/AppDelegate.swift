@@ -1,10 +1,4 @@
-//
-//  AppDelegate.swift
-//  Rectangle
-//
-//  Created by Ryan Hanson on 6/11/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// AppDelegate.swift
 
 import Cocoa
 import Sparkle
@@ -19,28 +13,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let accessibilityAuthorization = AccessibilityAuthorization()
     private let statusItem = RectangleStatusItem.instance
     static let windowHistory = WindowHistory()
-    static let updaterController = SPUStandardUpdaterController(updaterDelegate: nil, userDriverDelegate: nil)
+    var updaterController: SPUStandardUpdaterController!
+    var hasPendingUpdate = false {
+        didSet {
+            Notification.Name.updateAvailability.post()
+        }
+    }
 
     private var shortcutManager: ShortcutManager!
     private var windowManager: WindowManager!
     private var applicationToggle: ApplicationToggle!
     private var windowCalculationFactory: WindowCalculationFactory!
     private var snappingManager: SnappingManager!
+    private var stackBadgeManager: StackBadgeManager!
     private var titleBarManager: TitleBarManager!
+    private var greenButtonManager: GreenButtonManager!
     
     private var prefsWindowController: NSWindowController?
     
     private var prevActiveAppObservation: NSKeyValueObservation?
     private var prevActiveApp: NSRunningApplication?
-    
+    private var additionalSizeMenuItems: [NSMenuItem] = []
+    private var dynamicMenuItemCount: Int = 0
+
     @IBOutlet weak var mainStatusMenu: NSMenu!
     @IBOutlet weak var unauthorizedMenu: NSMenu!
     @IBOutlet weak var ignoreMenuItem: NSMenuItem!
     @IBOutlet weak var viewLoggingMenuItem: NSMenuItem!
+    @IBOutlet weak var updatesMenuItem: NSMenuItem!
     @IBOutlet weak var quitMenuItem: NSMenuItem!
+    
+    static var instance: AppDelegate {
+        NSApp.delegate as! AppDelegate
+    }
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         Defaults.loadFromSupportDir()
+        migrateShowEighthsInMenu()
 
         checkVersion()
         mainStatusMenu.delegate = self
@@ -64,8 +73,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             : unauthorizedMenu
         
         mainStatusMenu.autoenablesItems = false
+        addMenuIcons()
         addWindowActionMenuItems()
- 
+
+        NotificationCenter.default.addObserver(self, selector: #selector(rebuildMenu), name: .showAdditionalSizesInMenuChanged, object: nil)
+
+        updaterController = SPUStandardUpdaterController(updaterDelegate: nil, userDriverDelegate: self)
+        
         checkAutoCheckForUpdates()
         
         Notification.Name.configImported.onPost(using: { _ in
@@ -105,6 +119,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Defaults.installVersion.value = currentVersion
             Defaults.allowAnyShortcut.enabled = true
         }
+        MASShortcutMigration.syncRenamedSideShortcutAliases()
         
         Defaults.lastVersion.value = currentVersion
     }
@@ -113,8 +128,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Notification.Name.appWillBecomeActive.post()
     }
     
+    private func addMenuIcons() {
+        guard #available(macOS 11, *) else { return }
+        for item in mainStatusMenu.items {
+            switch item.action {
+            case #selector(openPreferences):
+                item.image = NSImage(systemSymbolName: "gear", accessibilityDescription: nil)
+            case #selector(viewLogging):
+                item.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil)
+            case #selector(checkForUpdates):
+                item.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            default:
+                break
+            }
+        }
+    }
+
     func checkAutoCheckForUpdates() {
-        Self.updaterController.updater.automaticallyChecksForUpdates = Defaults.SUEnableAutomaticChecks.enabled
+        updaterController.updater.automaticallyChecksForUpdates = Defaults.SUEnableAutomaticChecks.enabled
     }
     
     func accessibilityTrusted() {
@@ -123,7 +154,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         self.shortcutManager = ShortcutManager(windowManager: windowManager)
         self.applicationToggle = ApplicationToggle(shortcutManager: shortcutManager)
         self.snappingManager = SnappingManager()
+        self.stackBadgeManager = StackBadgeManager()
         self.titleBarManager = TitleBarManager()
+        self.greenButtonManager = GreenButtonManager()
         self.initializeTodo()
         checkForProblematicApps()
         MacTilingDefaults.checkForBuiltInTiling(skipIfAlreadyNotified: true)
@@ -252,7 +285,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @IBAction func checkForUpdates(_ sender: Any) {
-        Self.updaterController.checkForUpdates(sender)
+        updaterController.checkForUpdates(sender)
     }
     
     @IBAction func authorizeAccessibility(_ sender: Any) {
@@ -342,9 +375,8 @@ extension AppDelegate: NSMenuDelegate {
             if frontmostWindow == nil {
                 menuItem.isEnabled = false
             }
-            if screenCount == 1
-                && (windowAction == .nextDisplay || windowAction == .previousDisplay) {
-                menuItem.isEnabled = false
+            if windowAction == .nextDisplay || windowAction == .previousDisplay {
+                menuItem.isHidden = screenCount == 1 || Defaults.combinedDisplayMode.userEnabled
             }
         }
     }
@@ -365,6 +397,9 @@ extension AppDelegate: NSMenuDelegate {
     }
     
     func addWindowActionMenuItems() {
+        let additionalSizeCategories: Set<WindowActionCategory> = [.eighths, .ninths, .twelfths, .sixteenths]
+        let submenuOnlyWhenAdditional: Set<WindowActionCategory> = [.thirds, .size]
+        let showAdditional = Defaults.showAdditionalSizesInMenu.userEnabled
         var menuIndex = 0
         var categoryMenus: [CategoryMenu] = []
         for action in WindowAction.active {
@@ -373,16 +408,23 @@ extension AppDelegate: NSMenuDelegate {
             newMenuItem.representedObject = action
 
             if !Defaults.showAllActionsInMenu.userEnabled, let category = action.category {
-                if menuIndex != 0 && action.firstInGroup {
-                    let menu = NSMenu(title: category.displayName)
-                    menu.autoenablesItems = false
-                    categoryMenus.append(CategoryMenu(menu: menu, category: category))
+                // When additional sizes are off, keep Thirds and Size as flat items
+                if submenuOnlyWhenAdditional.contains(category) && !showAdditional {
+                    // Fall through to flat item handling below
+                } else {
+                    if menuIndex != 0 && action.firstInGroup {
+                        let menu = NSMenu(title: category.displayName)
+                        menu.autoenablesItems = false
+                        categoryMenus.append(CategoryMenu(menu: menu, category: category))
+                    }
+                    categoryMenus.last?.menu.addItem(newMenuItem)
+                    continue
                 }
-                categoryMenus.last?.menu.addItem(newMenuItem)
-                continue
             }
-            
-            if menuIndex != 0 && action.firstInGroup {
+
+            // Flat item - suppress extra separator for almostMaximize when Size is not a submenu
+            let showSeparator = action.firstInGroup && !(action == .almostMaximize && !showAdditional)
+            if menuIndex != 0 && showSeparator {
                 mainStatusMenu.insertItem(NSMenuItem.separator(), at: menuIndex)
                 menuIndex += 1
             }
@@ -393,27 +435,52 @@ extension AppDelegate: NSMenuDelegate {
         if !categoryMenus.isEmpty {
             mainStatusMenu.insertItem(NSMenuItem.separator(), at: menuIndex)
             menuIndex += 1
-            
-            for categoryMenu in categoryMenus {
+
+            let sortedCategoryMenus = categoryMenus.sorted { $0.category.menuOrder < $1.category.menuOrder }
+            for categoryMenu in sortedCategoryMenus {
                 categoryMenu.menu.delegate = self
                 let menuMenuItem = NSMenuItem(title: categoryMenu.category.displayName, action: nil, keyEquivalent: "")
+                if additionalSizeCategories.contains(categoryMenu.category) {
+                    menuMenuItem.isHidden = !Defaults.showAdditionalSizesInMenu.userEnabled
+                    additionalSizeMenuItems.append(menuMenuItem)
+                }
                 mainStatusMenu.insertItem(menuMenuItem, at: menuIndex)
                 mainStatusMenu.setSubmenu(categoryMenu.menu, for: menuMenuItem)
                 menuIndex += 1
             }
         }
-        
+
         mainStatusMenu.insertItem(NSMenuItem.separator(), at: menuIndex)
 
         menuIndex += 1
         addTodoModeMenuItems(startingIndex: menuIndex)
+        // Track total dynamic items: window actions + separators + todo items (4 items + 1 separator)
+        dynamicMenuItemCount = menuIndex + 5
     }
-    
+
+    @objc func rebuildMenu() {
+        // Remove all dynamically added items
+        for _ in 0..<dynamicMenuItemCount {
+            mainStatusMenu.removeItem(at: 0)
+        }
+        dynamicMenuItemCount = 0
+        additionalSizeMenuItems.removeAll()
+        addWindowActionMenuItems()
+    }
+
+    private func migrateShowEighthsInMenu() {
+        let oldKey = "showEighthsInMenu"
+        let oldValue = UserDefaults.standard.integer(forKey: oldKey)
+        if oldValue != 0 && Defaults.showAdditionalSizesInMenu.notSet {
+            Defaults.showAdditionalSizesInMenu.enabled = (oldValue == 1)
+        }
+    }
+
     struct CategoryMenu {
         let menu: NSMenu
         let category: WindowActionCategory
     }
-    
+
 }
 
 // todo mode
@@ -575,6 +642,26 @@ extension AppDelegate {
                 return isValid
             }
             
+            func confirmExecuteTask(action: String, bundleId: String) -> Bool {
+                // Defense-in-depth: any web page or another app can trigger the
+                // `rectangle://execute-task=ignore-app` URL with an arbitrary
+                // bundle-id. Without confirmation this silently mutates
+                // Rectangle's `disabledApps` defaults. Skip the prompt only
+                // when Rectangle itself is frontmost (i.e. the user almost
+                // certainly clicked this from inside Rectangle's own UI).
+                if NSWorkspace.shared.frontmostApplication == NSRunningApplication.current {
+                    return true
+                }
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Allow Rectangle URL action?".localized
+                alert.informativeText = String(format: "An external source asked Rectangle to perform \"%@\" on app bundle id \"%@\". Allow?".localized, action, bundleId)
+                alert.addButton(withTitle: "Allow".localized)
+                alert.addButton(withTitle: "Cancel".localized)
+                NSApp.activate(ignoringOtherApps: true)
+                return alert.runModal() == .alertFirstButtonReturn
+            }
+            
             for url in urls {
                 guard
                     let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
@@ -586,20 +673,49 @@ extension AppDelegate {
                 let name = (components.queryItems?.first { $0.name == "name" })?.value
                 switch (components.host, name) {
                 case ("execute-action", _):
-                    let action = (WindowAction.active.first { getUrlName($0.name) == name })
+                    let action = (WindowAction.active.first { windowAction in
+                        if let aliasName = windowAction.aliasName, getUrlName(aliasName) == name {
+                            return true
+                        }
+                        return getUrlName(windowAction.name) == name
+                    })
                     action?.postUrl()
                 case ("execute-task", "ignore-app"):
                     let bundleId = extractBundleIdParameter(fromComponents: components)
-                    guard isValidParameter(bundleId: bundleId) else { continue }
+                    guard isValidParameter(bundleId: bundleId), let bundleId else { continue }
+                    guard confirmExecuteTask(action: "ignore-app", bundleId: bundleId) else { continue }
                     self.applicationToggle.disableApp(appBundleId: bundleId)
                 case ("execute-task", "unignore-app"):
                     let bundleId = extractBundleIdParameter(fromComponents: components)
-                    guard isValidParameter(bundleId: bundleId) else { continue }
+                    guard isValidParameter(bundleId: bundleId), let bundleId else { continue }
+                    guard confirmExecuteTask(action: "unignore-app", bundleId: bundleId) else { continue }
                     self.applicationToggle.enableApp(appBundleId: bundleId)
                 default:
                     continue
                 }
             }
         }
+    }
+}
+
+extension AppDelegate: SPUStandardUserDriverDelegate {
+    
+    var supportsGentleScheduledUpdateReminders: Bool {
+        true
+    }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        if immediateFocus {
+            return true
+        }
+        
+        self.hasPendingUpdate = true
+        updatesMenuItem.title = "Update Available…".localized
+        return false
+    }
+    
+    func standardUserDriverWillFinishUpdateSession() {
+        self.hasPendingUpdate = false
+        updatesMenuItem.title = "Check for Updates…".localized(key: "HIK-3r-i7E.title")
     }
 }

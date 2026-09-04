@@ -1,10 +1,4 @@
-//
-//  LeftHalfCalculation.swift
-//  Rectangle, Ported from Spectacle
-//
-//  Created by Ryan Hanson on 6/13/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// LeftRightHalfCalculation.swift
 
 import Cocoa
 
@@ -23,7 +17,7 @@ class LeftRightHalfCalculation: WindowCalculation, RepeatedExecutionsInThirdsCal
                 return calculateResize(params)
             }
             return calculateAcrossDisplays(params)
-        case .resize:
+        case .resize, .resizeAndCycleQuadrants:
             return calculateResize(params)
         case .none, .cycleMonitor:
             let screen = usableScreens.currentScreen
@@ -33,22 +27,25 @@ class LeftRightHalfCalculation: WindowCalculation, RepeatedExecutionsInThirdsCal
         
     }
     
-    func calculateFractionalRect(_ params: RectCalculationParameters, fraction: Float) -> RectResult {
-        let visibleFrameOfScreen = params.visibleFrameOfScreen
+    func calculateFirstRect(_ params: RectCalculationParameters) -> RectResult {
+        let ratio = ActiveSideSplitRatios.shared.horizontalRatio(for: params.visibleFrameOfScreen)
+        let side: HalfSplitSide = params.action == .rightHalf ? .trailing : .leading
+        let fraction = side == .trailing ? 1.0 - ratio : ratio
+        return RectResult(HalfSplitFrameCalculation.horizontalRect(in: params.visibleFrameOfScreen, side: side, fraction: fraction))
+    }
 
-        var rect = visibleFrameOfScreen
-        
-        rect.size.width = floor(visibleFrameOfScreen.width * CGFloat(fraction))
-        if params.action == .rightHalf {
-            rect.origin.x = visibleFrameOfScreen.maxX - rect.width
-        }
-        
-        return RectResult(rect)
+    func calculateFractionalRect(_ params: RectCalculationParameters, fraction: Float) -> RectResult {
+        let side: HalfSplitSide = params.action == .rightHalf ? .trailing : .leading
+        return RectResult(HalfSplitFrameCalculation.horizontalRect(in: params.visibleFrameOfScreen, side: side, fraction: fraction))
+    }
+
+    func calculateRepeatedRect(_ params: RectCalculationParameters) -> RectResult {
+        calculateRepeatedSideRect(params)
     }
 
     func calculateResize(_ params: WindowCalculationParameters) -> WindowCalculationResult? {
         let screen = params.usableScreens.currentScreen
-        let rectResult: RectResult = calculateRepeatedRect(params.asRectParams())
+        let rectResult: RectResult = calculateRepeatedSideRect(params.asRectParams())
         return WindowCalculationResult(rect: rectResult.rect, screen: screen, resultingAction: params.action)
     }
     
@@ -96,15 +93,6 @@ class LeftRightHalfCalculation: WindowCalculation, RepeatedExecutionsInThirdsCal
 
     // Used to draw box for snapping
     override func calculateRect(_ params: RectCalculationParameters) -> RectResult {
-        if params.action == .leftHalf {
-            var oneHalfRect = params.visibleFrameOfScreen
-            oneHalfRect.size.width = floor(oneHalfRect.width / 2.0)
-            return RectResult(oneHalfRect)
-        } else {
-            var oneHalfRect = params.visibleFrameOfScreen
-            oneHalfRect.size.width = floor(oneHalfRect.width / 2.0)
-            oneHalfRect.origin.x += oneHalfRect.size.width
-            return RectResult(oneHalfRect)
-        }
+        calculateFirstRect(params)
     }
 }

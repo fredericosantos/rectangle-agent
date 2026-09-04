@@ -1,10 +1,4 @@
-//
-//  WindowCalculation.swift
-//  Rectangle, Ported from Spectacle
-//
-//  Created by Ryan Hanson on 6/13/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// WindowCalculation.swift
 
 import Cocoa
 
@@ -53,7 +47,7 @@ class WindowCalculation: Calculation {
 }
 
 struct Window {
-    let id: CGWindowID
+    let id: CGWindowID?
     let rect: CGRect
 }
 
@@ -101,6 +95,7 @@ struct RectResult {
 
 struct WindowCalculationResult {
     var rect: CGRect
+    var initialRect: CGRect
     let screen: NSScreen
     let resultingAction: WindowAction
     let resultingSubAction: SubWindowAction?
@@ -113,10 +108,62 @@ struct WindowCalculationResult {
          resultingScreenFrame: CGRect? = nil) {
         
         self.rect = rect
+        self.initialRect = rect
         self.screen = screen
         self.resultingAction = resultingAction
         self.resultingSubAction = resultingSubAction
         self.resultingScreenFrame = resultingScreenFrame
+    }
+}
+
+enum HalfSplitSide {
+    case leading
+    case trailing
+}
+
+struct HalfSplitFrameCalculation {
+    private static let floorTolerance: CGFloat = 0.0001
+    
+    static func horizontalRect(in visibleFrameOfScreen: CGRect, side: HalfSplitSide, fraction: Float) -> CGRect {
+        var rect = visibleFrameOfScreen
+        rect.size.width = floorDimension(visibleFrameOfScreen.width * CGFloat(fraction))
+        
+        if side == .trailing {
+            rect.origin.x = visibleFrameOfScreen.maxX - rect.width
+        }
+        
+        return rect
+    }
+    
+    static func verticalRect(in visibleFrameOfScreen: CGRect, side: HalfSplitSide, fraction: Float) -> CGRect {
+        var rect = visibleFrameOfScreen
+        rect.size.height = floorDimension(visibleFrameOfScreen.height * CGFloat(fraction))
+        
+        if side == .leading {
+            rect.origin.y = visibleFrameOfScreen.maxY - rect.height
+        }
+        
+        return rect
+    }
+    
+    static func cornerRect(in visibleFrameOfScreen: CGRect,
+                           horizontalSide: HalfSplitSide,
+                           verticalSide: HalfSplitSide,
+                           horizontalFraction: Float,
+                           verticalFraction: Float) -> CGRect {
+        let horizontalRect = horizontalRect(in: visibleFrameOfScreen, side: horizontalSide, fraction: horizontalFraction)
+        let verticalRect = verticalRect(in: visibleFrameOfScreen, side: verticalSide, fraction: verticalFraction)
+        
+        var rect = visibleFrameOfScreen
+        rect.origin.x = horizontalRect.origin.x
+        rect.size.width = horizontalRect.width
+        rect.origin.y = verticalRect.origin.y
+        rect.size.height = verticalRect.height
+        return rect
+    }
+    
+    private static func floorDimension(_ value: CGFloat) -> CGFloat {
+        floor(value + floorTolerance)
     }
 }
 
@@ -185,6 +232,40 @@ class WindowCalculationFactory {
     static let specifiedCalculation = SpecifiedCalculation()
     static let leftTodoCalculation = LeftTodoCalculation()
     static let rightTodoCalculation = RightTodoCalculation()
+    static let bottomVerticalTwoThirdsCalculation = BottomVerticalTwoThirdsCalculation()
+    static let topVerticalTwoThirdsCalculation = TopVerticalTwoThirdsCalculation()
+    static let bottomVerticalThirdCalculation = BottomVerticalThirdCalculation()
+    static let topVerticalThirdCalculation = TopVerticalThirdCalculation()
+    static let middleVerticalThirdCalculation = MiddleVerticalThirdCalculation()
+    static let topLeftTwelfthCalculation = TopLeftTwelfthCalculation()
+    static let topCenterLeftTwelfthCalculation = TopCenterLeftTwelfthCalculation()
+    static let topCenterRightTwelfthCalculation = TopCenterRightTwelfthCalculation()
+    static let topRightTwelfthCalculation = TopRightTwelfthCalculation()
+    static let middleLeftTwelfthCalculation = MiddleLeftTwelfthCalculation()
+    static let middleCenterLeftTwelfthCalculation = MiddleCenterLeftTwelfthCalculation()
+    static let middleCenterRightTwelfthCalculation = MiddleCenterRightTwelfthCalculation()
+    static let middleRightTwelfthCalculation = MiddleRightTwelfthCalculation()
+    static let bottomLeftTwelfthCalculation = BottomLeftTwelfthCalculation()
+    static let bottomCenterLeftTwelfthCalculation = BottomCenterLeftTwelfthCalculation()
+    static let bottomCenterRightTwelfthCalculation = BottomCenterRightTwelfthCalculation()
+    static let bottomRightTwelfthCalculation = BottomRightTwelfthCalculation()
+    static let topLeftSixteenthCalculation = TopLeftSixteenthCalculation()
+    static let topCenterLeftSixteenthCalculation = TopCenterLeftSixteenthCalculation()
+    static let topCenterRightSixteenthCalculation = TopCenterRightSixteenthCalculation()
+    static let topRightSixteenthCalculation = TopRightSixteenthCalculation()
+    static let upperMiddleLeftSixteenthCalculation = UpperMiddleLeftSixteenthCalculation()
+    static let upperMiddleCenterLeftSixteenthCalculation = UpperMiddleCenterLeftSixteenthCalculation()
+    static let upperMiddleCenterRightSixteenthCalculation = UpperMiddleCenterRightSixteenthCalculation()
+    static let upperMiddleRightSixteenthCalculation = UpperMiddleRightSixteenthCalculation()
+    static let lowerMiddleLeftSixteenthCalculation = LowerMiddleLeftSixteenthCalculation()
+    static let lowerMiddleCenterLeftSixteenthCalculation = LowerMiddleCenterLeftSixteenthCalculation()
+    static let lowerMiddleCenterRightSixteenthCalculation = LowerMiddleCenterRightSixteenthCalculation()
+    static let lowerMiddleRightSixteenthCalculation = LowerMiddleRightSixteenthCalculation()
+    static let bottomLeftSixteenthCalculation = BottomLeftSixteenthCalculation()
+    static let bottomCenterLeftSixteenthCalculation = BottomCenterLeftSixteenthCalculation()
+    static let bottomCenterRightSixteenthCalculation = BottomCenterRightSixteenthCalculation()
+    static let bottomRightSixteenthCalculation = BottomRightSixteenthCalculation()
+    static let specificDisplayCalculation = SpecificDisplayCalculation()
 
     static let calculationsByAction: [WindowAction: WindowCalculation] = [
      .leftHalf: leftHalfCalculation,
@@ -263,7 +344,49 @@ class WindowCalculationFactory {
      .doubleWidthRight: halfOrDoubleDimensionCalculation,
      .specified: specifiedCalculation,
      .leftTodo: leftTodoCalculation,
-     .rightTodo: rightTodoCalculation
+     .rightTodo: rightTodoCalculation,
+     .topVerticalThird: topVerticalThirdCalculation,
+     .middleVerticalThird: middleVerticalThirdCalculation,
+     .bottomVerticalThird: bottomVerticalThirdCalculation,
+     .topVerticalTwoThirds: topVerticalTwoThirdsCalculation,
+     .bottomVerticalTwoThirds: bottomVerticalTwoThirdsCalculation,
+     .topLeftTwelfth: topLeftTwelfthCalculation,
+     .topCenterLeftTwelfth: topCenterLeftTwelfthCalculation,
+     .topCenterRightTwelfth: topCenterRightTwelfthCalculation,
+     .topRightTwelfth: topRightTwelfthCalculation,
+     .middleLeftTwelfth: middleLeftTwelfthCalculation,
+     .middleCenterLeftTwelfth: middleCenterLeftTwelfthCalculation,
+     .middleCenterRightTwelfth: middleCenterRightTwelfthCalculation,
+     .middleRightTwelfth: middleRightTwelfthCalculation,
+     .bottomLeftTwelfth: bottomLeftTwelfthCalculation,
+     .bottomCenterLeftTwelfth: bottomCenterLeftTwelfthCalculation,
+     .bottomCenterRightTwelfth: bottomCenterRightTwelfthCalculation,
+     .bottomRightTwelfth: bottomRightTwelfthCalculation,
+     .topLeftSixteenth: topLeftSixteenthCalculation,
+     .topCenterLeftSixteenth: topCenterLeftSixteenthCalculation,
+     .topCenterRightSixteenth: topCenterRightSixteenthCalculation,
+     .topRightSixteenth: topRightSixteenthCalculation,
+     .upperMiddleLeftSixteenth: upperMiddleLeftSixteenthCalculation,
+     .upperMiddleCenterLeftSixteenth: upperMiddleCenterLeftSixteenthCalculation,
+     .upperMiddleCenterRightSixteenth: upperMiddleCenterRightSixteenthCalculation,
+     .upperMiddleRightSixteenth: upperMiddleRightSixteenthCalculation,
+     .lowerMiddleLeftSixteenth: lowerMiddleLeftSixteenthCalculation,
+     .lowerMiddleCenterLeftSixteenth: lowerMiddleCenterLeftSixteenthCalculation,
+     .lowerMiddleCenterRightSixteenth: lowerMiddleCenterRightSixteenthCalculation,
+     .lowerMiddleRightSixteenth: lowerMiddleRightSixteenthCalculation,
+     .bottomLeftSixteenth: bottomLeftSixteenthCalculation,
+     .bottomCenterLeftSixteenth: bottomCenterLeftSixteenthCalculation,
+     .bottomCenterRightSixteenth: bottomCenterRightSixteenthCalculation,
+     .bottomRightSixteenth: bottomRightSixteenthCalculation,
+     .displayOne: specificDisplayCalculation,
+     .displayTwo: specificDisplayCalculation,
+     .displayThree: specificDisplayCalculation,
+     .displayFour: specificDisplayCalculation,
+     .displayFive: specificDisplayCalculation,
+     .displaySix: specificDisplayCalculation,
+     .displaySeven: specificDisplayCalculation,
+     .displayEight: specificDisplayCalculation,
+     .displayNine: specificDisplayCalculation
         //     .restore: nil
     ]
 }
