@@ -205,6 +205,7 @@ class WindowManager {
         )
         let destination = Self.destination(proposedRect: proposedRect,
                                            currentRect: currentWindowRect,
+                                           isFixedSize: isFixedSize,
                                            achievableSize: achievableSize,
                                            visibleFrameOfScreen: visibleFrameOfDestinationScreen,
                                            sharedEdges: alignmentEdges,
@@ -328,6 +329,7 @@ class WindowManager {
     ///
     /// - Parameters:
     ///   - currentRect: the window's frame before anything moves.
+    ///   - isFixedSize: whether the window keeps its own size, i.e. which mover chain will run.
     ///   - achievableSize: the size the WindowServer says the window will actually take, or nil
     ///     when it could not be queried. A window pinned on one axis — Settings is fixed-width but
     ///     resizable vertically — keeps that dimension, and aiming at the proposed rect would send
@@ -338,13 +340,28 @@ class WindowManager {
     ///     `EdgeAlignmentWindowMover` hand to `ClampedWindowAligner`.
     static func destination(proposedRect: CGRect,
                             currentRect: CGRect,
+                            isFixedSize: Bool,
                             achievableSize: CGSize?,
                             visibleFrameOfScreen: CGRect,
                             sharedEdges: Edge,
                             action: WindowAction?) -> CGRect {
         guard !currentRect.isNull else { return proposedRect }
 
-        var currentRect = currentRect
+        /// A resizable window starts from the proposed rect, which is what `StandardWindowMover`
+        /// would write on its own; only a fixed-size window starts from its own frame, as
+        /// `FixedSizeWindowMover` does. Starting both from the current frame and relying on the
+        /// `achievableSize` substitution below to correct the size is the bug this replaced: the
+        /// WindowServer has no constraint record for a window it has only just seen, a freshly
+        /// opened window reports zeroes for the first seconds of its life, and the destination
+        /// then carried the size the window already had — so every action moved it without ever
+        /// resizing it until something made the app publish its constraints.
+        ///
+        /// The origin matters as much as the size here. `ClampedWindowAligner` only touches an
+        /// axis whose length differs from the zone's, since it exists to correct a window that
+        /// clamped smaller than its zone *after* the standard mover already placed it. Handing it
+        /// a rect that fits the zone exactly leaves the origin untouched, so the origin has to
+        /// come in already correct rather than be derived from it.
+        var sizedRect = isFixedSize ? currentRect : proposedRect
 
         /// Substitute the achievable length only on an axis the action actually asked to change.
         /// maximizeHeight proposes the window's own x and width, so there is no horizontal
@@ -352,14 +369,14 @@ class WindowManager {
         /// make the area wider than the window, sending the aligner down an edge-hugging branch
         /// and sliding the window sideways on a vertical-only action.
         if let achievableSize {
-            if proposedRect.width != currentRect.width { currentRect.size.width = achievableSize.width }
-            if proposedRect.height != currentRect.height { currentRect.size.height = achievableSize.height }
+            if proposedRect.width != currentRect.width { sizedRect.size.width = achievableSize.width }
+            if proposedRect.height != currentRect.height { sizedRect.size.height = achievableSize.height }
         }
 
         /// Placed and clamped exactly as the movers will place and clamp it after the move, so the
         /// animation travels to the window's real destination instead of being corrected on
         /// arrival.
-        let placedRect = ClampedWindowAligner.aligned(window: currentRect,
+        let placedRect = ClampedWindowAligner.aligned(window: sizedRect,
                                                       inZone: proposedRect,
                                                       sharedEdges: sharedEdges)
         return BestEffortWindowMover.clamped(placedRect, to: visibleFrameOfScreen, action: action)

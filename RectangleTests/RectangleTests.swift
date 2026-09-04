@@ -4228,6 +4228,7 @@ class AnimatedWindowMoverTests: XCTestCase {
                                CGSize(width: 400, height: proposed.height)]      // narrower than it is
         for achievable in achievableSizes {
             let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
+                                                   isFixedSize: false,
                                                    achievableSize: achievable,
                                                    visibleFrameOfScreen: visibleFrame,
                                                    sharedEdges: edges(ofUngappedArea: fullHeight),
@@ -4245,6 +4246,7 @@ class AnimatedWindowMoverTests: XCTestCase {
 
         let placed = WindowManager.destination(proposedRect: rightHalf.insetBy(dx: gap, dy: gap),
                                                currentRect: window,
+                                               isFixedSize: false,
                                                achievableSize: window.size,
                                                visibleFrameOfScreen: visibleFrame,
                                                sharedEdges: edges(ofUngappedArea: rightHalf),
@@ -4254,19 +4256,46 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(placed.maxX, rightHalf.maxX - gap, accuracy: 0.5)
     }
 
-    /// A missing constraint query must not silently resize the window to the proposed height.
-    func testDestinationKeepsTheCurrentSizeWhenConstraintsAreUnavailable() {
+    /// The WindowServer has no constraint record for a window it has only just seen — a freshly
+    /// opened window reports zeroes for the first seconds of its life. A resizable window must
+    /// then take the size it was asked for, exactly as upstream does with no query at all.
+    /// Falling back to the window's own size writes the size it already has: the window moves
+    /// without ever resizing until the app publishes its constraints.
+    func testUnknownConstraintsSendAResizableWindowToTheProposedRect() {
         let window = CGRect(x: 137, y: 400, width: 620, height: 300)
-        let fullHeight = CGRect(x: window.minX, y: 0, width: window.width, height: 1000)
-        let proposed = fullHeight.insetBy(dx: 0, dy: gap)
+        let rightHalf = CGRect(x: 800, y: 0, width: 800, height: 1000)
+        let proposed = rightHalf.insetBy(dx: gap, dy: gap)
 
         let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
+                                               isFixedSize: false,
                                                achievableSize: nil,
                                                visibleFrameOfScreen: visibleFrame,
-                                               sharedEdges: edges(ofUngappedArea: fullHeight),
+                                               sharedEdges: edges(ofUngappedArea: rightHalf),
+                                               action: nil)
+
+        /// Both axes differ from the window's own size, so the old fallback fails both. Asserted
+        /// on size and x only: the y axis rides on `screenFlipped`, which measures against the
+        /// real display rather than this fixture, as every sibling test here already allows for.
+        XCTAssertEqual(placed.size, proposed.size)
+        XCTAssertEqual(placed.minX, proposed.minX, accuracy: 0.5)
+    }
+
+    /// A fixed-size window keeps its own size whatever the query says, so an unknown answer still
+    /// has to place that size inside the proposed area rather than adopt the area's size.
+    func testUnknownConstraintsKeepAFixedSizeWindowsOwnSize() {
+        let window = CGRect(x: 137, y: 400, width: 620, height: 300)
+        let rightHalf = CGRect(x: 800, y: 0, width: 800, height: 1000)
+        let proposed = rightHalf.insetBy(dx: gap, dy: gap)
+
+        let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
+                                               isFixedSize: true,
+                                               achievableSize: nil,
+                                               visibleFrameOfScreen: visibleFrame,
+                                               sharedEdges: edges(ofUngappedArea: rightHalf),
                                                action: nil)
 
         XCTAssertEqual(placed.size, window.size)
+        XCTAssertEqual(placed.maxX, proposed.maxX, accuracy: 0.5)
     }
 
     /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out
