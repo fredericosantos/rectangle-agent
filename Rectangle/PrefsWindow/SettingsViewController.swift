@@ -8,7 +8,6 @@
 
 import Cocoa
 import ServiceManagement
-import Sparkle
 import MASShortcut
 
 class SettingsViewController: NSViewController {
@@ -149,9 +148,8 @@ class SettingsViewController: NSViewController {
         Notification.Name.allowAnyShortcut.post(object: newSetting)
     }
     
-    @IBAction func checkForUpdates(_ sender: Any) {
-        AppDelegate.updaterController.checkForUpdates(sender)
-    }
+    /// No updater — see `AppDelegate.checkForUpdates`.
+    @IBAction func checkForUpdates(_ sender: Any) {}
     
     @IBAction func toggleDoubleClickTitleBar(_ sender: NSButton) {
         let newSetting: Bool = sender.state == .on
@@ -425,7 +423,10 @@ class SettingsViewController: NSViewController {
     override func awakeFromNib() {
         initializeToggles()
 
-        checkForUpdatesAutomaticallyCheckbox.bind(.value, to: AppDelegate.updaterController.updater, withKeyPath: "automaticallyChecksForUpdates", options: nil)
+        /// Both controls are inert without an updater, so they are shown disabled rather
+        /// than removed, which would mean editing the storyboard for no functional gain.
+        checkForUpdatesAutomaticallyCheckbox.isEnabled = false
+        checkForUpdatesButton.isEnabled = false
         
         let appVersionString: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
         let buildString: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String
