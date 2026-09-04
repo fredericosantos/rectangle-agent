@@ -297,16 +297,221 @@ class AnimatedWindowMoverTests: XCTestCase {
         XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
     }
 
-    /// The size must never overshoot: a size overshoot is a real resize, so the app re-lays-out
-    /// its content at a size it was never asked for.
+    /// The size must never overshoot, on *any* curve including `.back`: a size overshoot is a
+    /// real resize, so the app re-lays-out its content at a size it was never asked for — and near
+    /// a window's maximum the WindowServer clamps it, so the frames that were supposed to settle
+    /// back from the overshoot snap instead.
+    ///
+    /// Monotonicity is the other half. A size that has to come back down at the end is the same
+    /// snap by another route, so it must only ever grow towards its target.
     func testSizeNeverOvershoots() {
         let start = CGRect(x: 0, y: 0, width: 100, height: 100)
         let end = CGRect(x: 800, y: 0, width: 400, height: 400)
 
-        for step in 0...100 {
-            let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0, easing: .quadratic)
-            XCTAssertLessThanOrEqual(rect.size.width, end.size.width)
-            XCTAssertLessThanOrEqual(rect.size.height, end.size.height)
+        for easing in WindowAnimationEasing.allCases {
+            var previous = start.size
+            for step in 0...100 {
+                let rect = AnimatedWindowMover.interpolate(from: start, to: end, progress: Double(step) / 100.0, easing: easing)
+
+                XCTAssertLessThanOrEqual(rect.size.width, end.size.width, easing.name)
+                XCTAssertLessThanOrEqual(rect.size.height, end.size.height, easing.name)
+                XCTAssertGreaterThanOrEqual(rect.size.width, previous.width, easing.name)
+                XCTAssertGreaterThanOrEqual(rect.size.height, previous.height, easing.name)
+
+                previous = rect.size
+            }
+        }
+    }
+
+    /// The overshoot `.back` exists for still has to happen — on the origin. Pinning the size must
+    /// not have flattened the curve itself, which is what `testOnlyBackOvershoots` asserts of
+    /// `apply` and this asserts of the frames that reach the window.
+    func testBackOvershootsThePositionOnly() {
+        let start = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let end = CGRect(x: 800, y: 600, width: 400, height: 400)
+
+        let frames = (0...100).map {
+            AnimatedWindowMover.interpolate(from: start, to: end, progress: Double($0) / 100.0, easing: .back)
+        }
+
+        XCTAssertGreaterThan(frames.map(\.origin.x).max() ?? 0, end.origin.x, "back must still overshoot the origin")
+        XCTAssertGreaterThan(frames.map(\.origin.y).max() ?? 0, end.origin.y)
+        XCTAssertEqual(frames.map(\.size.width).max() ?? 0, end.size.width, accuracy: 0.001)
+        XCTAssertEqual(frames.map(\.size.height).max() ?? 0, end.size.height, accuracy: 0.001)
+    }
+
+    /// Once the mean AX write costs more than a whole frame interval, the configured rate is
+    /// already unreachable and further frames only queue IPC behind writes that overran. The
+    /// animation gives up on the rate and lands the window instead.
+    func testFrameBudgetGuardTripsOnlyWhenWritesOverrunTheInterval() {
+        let sixtyFps = 1.0 / 60.0
+
+        /// 5 ms mean, comfortably inside a 16.7 ms budget.
+        XCTAssertFalse(AnimatedWindowMover.exceedsFrameBudget(frames: 4, writeTime: 0.020, frameInterval: sixtyFps))
+
+        /// 25 ms mean, past it.
+        XCTAssertTrue(AnimatedWindowMover.exceedsFrameBudget(frames: 4, writeTime: 0.100, frameInterval: sixtyFps))
+
+        /// No measurement yet is not evidence of anything.
+        XCTAssertFalse(AnimatedWindowMover.exceedsFrameBudget(frames: 0, writeTime: 0, frameInterval: sixtyFps))
+
+        /// The same app at a rate it can actually service must not trip the guard — the guard is
+        /// about the configured rate, not about the app being slow in absolute terms.
+        XCTAssertFalse(AnimatedWindowMover.exceedsFrameBudget(frames: 4, writeTime: 0.100, frameInterval: 1.0 / 15.0))
+    }
+}
+
+/// The invariant that was missing: `WindowManager.destination` predicts where the mover chain
+/// leaves the window, and nothing in it may drift from what the chain actually does.
+///
+/// The placement decision itself lives in exactly one place — `BestEffortWindowMover.placement`,
+/// which has the last word in both chains and which `destination` calls — so the only thing
+/// `destination` has to *predict* rather than share is the size the window ends up at. These
+/// fixtures therefore describe a window, not a size: its WindowServer constraints and whether the
+/// action can resize it at all. Both sides are then derived from that independently — the answer
+/// `achievableSize(for:)` would give, and the size the real window adopts when the chain writes to
+/// it — and compared. The two divergences the audit found (the resize fallback, and the aligner's
+/// no-op semantics changing under an upstream merge) would both fail here.
+class DestinationMatchesTheMoverChainTests: XCTestCase {
+
+    /// `screenFlipped` measures against the real main display, so the visible frame has to be that
+    /// display's frame or the flip and the fixture disagree about where the bottom is.
+    private var visibleFrame: CGRect { NSScreen.screens[0].frame }
+    private var gap: CGFloat { CGFloat(Defaults.gapSize.value) }
+
+    /// A window the WindowServer has an opinion about.
+    private struct WindowModel {
+        let name: String
+        let rect: CGRect
+        /// nil models a window whose constraints could not be read — a freshly opened one reports
+        /// zeroes for the first seconds of its life. Only ever paired with a window that takes
+        /// whatever it is asked for, because that is the assumption `destination` documents for
+        /// the unknown case: fall back to what the movers would have written unaided.
+        let minSize: CGSize?
+        let maxSize: CGSize?
+        /// The action cannot resize this window at all — `!isResizable()`, or a system dialog,
+        /// which Rectangle forces down this path even when the WindowServer says otherwise.
+        let isFixedSize: Bool
+
+        /// What `AccessibilityElement.achievableSize(for:)` reports.
+        func achievableSize(for requested: CGSize) -> CGSize? {
+            guard let minSize, let maxSize else { return nil }
+            return CGSize(width: min(max(requested.width, minSize.width), maxSize.width),
+                          height: min(max(requested.height, minSize.height), maxSize.height))
+        }
+
+        /// The size the window really ends up at once the chain has written `requested`.
+        ///
+        /// A fixed-size window ignores the write entirely. Anything else obeys the same
+        /// constraints the WindowServer reports, which is the premise the whole prediction rests
+        /// on — if that were not true, `achievableSize` would be worthless.
+        func sizeAfterWrite(of requested: CGSize) -> CGSize {
+            if isFixedSize { return rect.size }
+            return achievableSize(for: requested) ?? requested
+        }
+    }
+
+    private var windows: [WindowModel] {
+        [
+            WindowModel(name: "freely resizable",
+                        rect: CGRect(x: 100, y: 100, width: 600, height: 400),
+                        minSize: CGSize(width: 100, height: 100), maxSize: CGSize(width: 6000, height: 6000),
+                        isFixedSize: false),
+            WindowModel(name: "freshly opened, constraints unreadable",
+                        rect: CGRect(x: 100, y: 100, width: 600, height: 400),
+                        minSize: nil, maxSize: nil,
+                        isFixedSize: false),
+            /// Settings: fixed width, resizable height. Not "fixed size" by `isResizable()`, so it
+            /// goes down the standard chain — the case that used to drift on every repeat.
+            WindowModel(name: "fixed width, resizable height",
+                        rect: CGRect(x: 137, y: 200, width: 620, height: 300),
+                        minSize: CGSize(width: 620, height: 200), maxSize: CGSize(width: 620, height: 6000),
+                        isFixedSize: false),
+            WindowModel(name: "cannot shrink below a floor",
+                        rect: CGRect(x: 0, y: 0, width: 500, height: 400),
+                        minSize: CGSize(width: 500, height: 400), maxSize: CGSize(width: 6000, height: 6000),
+                        isFixedSize: false),
+            WindowModel(name: "non-resizable",
+                        rect: CGRect(x: 40, y: 60, width: 400, height: 300),
+                        minSize: CGSize(width: 400, height: 300), maxSize: CGSize(width: 400, height: 300),
+                        isFixedSize: true),
+            /// The case the equivalence test was written to catch: Rectangle treats it as fixed
+            /// size, so the chain never writes a size, but the WindowServer still reports it
+            /// freely resizable. Predicting from the constraint query rather than from which chain
+            /// will run aims the animation at a rect nothing ever writes.
+            WindowModel(name: "system dialog the WindowServer calls resizable",
+                        rect: CGRect(x: 40, y: 60, width: 400, height: 300),
+                        minSize: CGSize(width: 100, height: 100), maxSize: CGSize(width: 6000, height: 6000),
+                        isFixedSize: true),
+            WindowModel(name: "fixed size, constraints unreadable",
+                        rect: CGRect(x: 40, y: 60, width: 400, height: 300),
+                        minSize: nil, maxSize: nil,
+                        isFixedSize: true)
+        ]
+    }
+
+    /// The proposed areas a calculation produces, gapped exactly as `applyGaps` leaves them.
+    /// `maximizeHeight` is per-window because it proposes the window's own x and width.
+    private func zones(for window: WindowModel) -> [(name: String, rect: CGRect)] {
+        let frame = visibleFrame
+        return [
+            ("left half", CGRect(x: frame.minX + gap, y: frame.minY + gap,
+                                 width: frame.width / 2 - gap * 2, height: frame.height - gap * 2)),
+            ("right half", CGRect(x: frame.midX + gap, y: frame.minY + gap,
+                                  width: frame.width / 2 - gap * 2, height: frame.height - gap * 2)),
+            ("maximize", frame.insetBy(dx: gap, dy: gap)),
+            ("centre third", CGRect(x: frame.minX + frame.width / 3, y: frame.minY + frame.height / 4,
+                                    width: frame.width / 3, height: frame.height / 2)),
+            ("maximize height", CGRect(x: window.rect.minX, y: frame.minY + gap,
+                                       width: window.rect.width, height: frame.height - gap * 2))
+        ]
+    }
+
+    func testDestinationEqualsWhatTheMoverChainProduces() {
+        var combinations = 0
+
+        for window in windows {
+            /// A window outside its own reported constraints is not a window that can exist, and
+            /// the prediction is not expected to hold for one.
+            if let minSize = window.minSize, let maxSize = window.maxSize {
+                XCTAssertTrue((minSize.width...maxSize.width).contains(window.rect.width)
+                              && (minSize.height...maxSize.height).contains(window.rect.height),
+                              "unphysical fixture: \(window.name)")
+            }
+
+            for zone in zones(for: window) {
+                let predicted = WindowManager.destination(proposedRect: zone.rect,
+                                                          currentRect: window.rect,
+                                                          isFixedSize: window.isFixedSize,
+                                                          achievableSize: window.achievableSize(for: zone.rect.size),
+                                                          visibleFrameOfScreen: visibleFrame,
+                                                          action: nil)
+
+                /// What the chain leaves behind: whatever size the window took, placed by the one
+                /// implementation of the placement decision.
+                let actual = BestEffortWindowMover.placement(size: window.sizeAfterWrite(of: zone.rect.size),
+                                                             in: zone.rect,
+                                                             visibleFrameOfScreen: visibleFrame,
+                                                             action: nil)
+
+                XCTAssertEqual(predicted, actual, "\(window.name) → \(zone.name)")
+                combinations += 1
+            }
+        }
+
+        XCTAssertGreaterThanOrEqual(combinations, 12, "the matrix is the point of this test")
+    }
+
+    /// `placement` is only interchangeable with what the chain used to do because aligning a
+    /// window to an area of exactly its own length is a no-op that returns the area's origin. That
+    /// is load-bearing — the audit records an upstream merge silently breaking it — so it is
+    /// asserted directly rather than left implicit in the equivalence above.
+    func testAligningToAnAreaOfTheSameSizeIsANoOp() {
+        for zone in zones(for: windows[0]) {
+            let aligned = CenteringFixedSizedWindowMover.aligned(zone.rect, in: zone.rect,
+                                                                 visibleFrameOfScreen: visibleFrame)
+            XCTAssertEqual(aligned.origin.x, zone.rect.origin.x, accuracy: 0.5, zone.name)
+            XCTAssertEqual(aligned.origin.y, zone.rect.origin.y, accuracy: 0.5, zone.name)
         }
     }
 }

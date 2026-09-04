@@ -49,27 +49,39 @@ class BestEffortWindowMover: WindowMover {
         return adjustedWindowRect.screenFlipped
     }
 
+    /// Where a window of `size` comes to rest when the chain is asked to put it in `windowRect`.
+    ///
+    /// The single implementation of the placement decision. Whichever chain ran, this mover has
+    /// the last word, so this is the whole answer: align the size the window actually took to the
+    /// edge the proposed area points at, then pull it back on screen. `WindowManager.destination`
+    /// calls it to aim the animation, and `moveWindowRect` calls it to perform the move — the two
+    /// cannot disagree because there is only one of them.
+    ///
+    /// The alignment is unconditional. It handles both the window that took the size it was asked
+    /// for — where it resolves to the proposed origin, since an area and a window of equal length
+    /// align to the same place on every branch — and the window that did not, which was placed by
+    /// an origin computed for a width or height it never adopted and has to be re-anchored to the
+    /// edge the action pointed at, exactly as a fully fixed-size window would be.
+    ///
+    /// That second case includes an app resisting resize on only one axis — Settings is
+    /// fixed-width but resizable vertically — which is not "fixed size" by `isResizable()` and so
+    /// comes through here rather than the fixed-size chain. Without the re-anchor it drifts on
+    /// every repeat of a right-side action, chasing the 1/2, 2/3 and 1/3 origins while keeping one
+    /// width.
+    static func placement(size: CGSize, in windowRect: CGRect, visibleFrameOfScreen: CGRect, action: WindowAction?) -> CGRect {
+        var sizedRect = windowRect
+        sizedRect.size = size
+
+        let aligned = CenteringFixedSizedWindowMover.aligned(sizedRect, in: windowRect,
+                                                             visibleFrameOfScreen: visibleFrameOfScreen)
+        return clamped(aligned, to: visibleFrameOfScreen, action: action)
+    }
+
     func moveWindowRect(_ windowRect: CGRect, frameOfScreen: CGRect, visibleFrameOfScreen: CGRect, frontmostWindowElement: AccessibilityElement?, action: WindowAction?) {
         guard let currentWindowRect: CGRect = frontmostWindowElement?.frame else { return }
 
-        var adjustedWindowRect = currentWindowRect
-
-        /// The window did not end up the size it was asked for, so it was placed by an origin that
-        /// assumed a width or height it never took. Re-anchor it to the edge the action pointed
-        /// at, exactly as a fully fixed-size window would be.
-        ///
-        /// An app that resists resizing on only one axis — Settings is fixed-width but resizable
-        /// vertically — is not "fixed size" by `isResizable()`, so it comes through here rather
-        /// than the fixed-size chain. Without this it drifts on every repeat of a right-side
-        /// action, chasing the 1/2, 2/3 and 1/3 origins while keeping the same width. The axis
-        /// that did take the requested size re-aligns to the same place it already occupies, so
-        /// applying both is harmless.
-        if currentWindowRect.size != windowRect.size {
-            adjustedWindowRect = CenteringFixedSizedWindowMover.aligned(currentWindowRect, in: windowRect,
-                                                                       visibleFrameOfScreen: visibleFrameOfScreen)
-        }
-
-        adjustedWindowRect = Self.clamped(adjustedWindowRect, to: visibleFrameOfScreen, action: action)
+        let adjustedWindowRect = Self.placement(size: currentWindowRect.size, in: windowRect,
+                                                visibleFrameOfScreen: visibleFrameOfScreen, action: action)
 
         if !currentWindowRect.equalTo(adjustedWindowRect) {
             frontmostWindowElement?.setFrame(adjustedWindowRect)

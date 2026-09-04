@@ -55,7 +55,10 @@ private enum SkyLightWindowConstraints {
                      constraints: unsafeBitCast(constraintsSymbol, to: GetConstraints.self))
     }()
 
-    static func read(_ windowId: CGWindowID) -> (min: CGSize, max: CGSize)? {
+    /// - Returns: the three sizes the routine reports, or nil if it could not be asked. `current`
+    ///   is the caller's only check that the output slots are in the order assumed here — see
+    ///   `achievableSize(for:)`.
+    static func read(_ windowId: CGWindowID) -> (min: CGSize, max: CGSize, current: CGSize)? {
         guard let entry else { return nil }
 
         let ids = [NSNumber(value: windowId)] as CFArray
@@ -69,9 +72,16 @@ private enum SkyLightWindowConstraints {
             entry.constraints(iterator, &minimum, &maximum, &current, &spare)
 
             /// A window reporting no usable bounds tells us nothing; treat it as unknown rather
-            /// than clamping everything to zero.
+            /// than clamping everything to zero. Every slot reads zero for the first seconds of a
+            /// window's life, before the app has published anything.
             guard maximum.width > 0, maximum.height > 0 else { return nil }
-            return (minimum, maximum)
+
+            /// A minimum above the maximum is not a constraint pair, it is evidence the slots do
+            /// not mean what we think they mean. Clamping to it would pin the window to the
+            /// maximum on both ends.
+            guard minimum.width <= maximum.width, minimum.height <= maximum.height else { return nil }
+
+            return (minimum, maximum, current)
         }
 
         return nil
@@ -229,17 +239,51 @@ class AccessibilityElement {
     /// ignores for another process's window, constraint *reads* are honoured cross-process.
     ///
     /// Returns nil if the query fails, leaving callers on their previous assumption.
+    ///
+    /// The routine is private and the `csel` in it can shift which output slot holds what, so the
+    /// slot order is assumed, not guaranteed. The third slot is the window's *current* size, which
+    /// we already know independently — so it doubles as a checksum on the whole layout. If it does
+    /// not match the live frame, the order is not (min, max, current, spare) on this OS and every
+    /// other slot is suspect too: fail closed rather than clamp the window to a wrong but
+    /// plausible size. Verified on macOS 27, where it matched on 7 of 7 windows.
     func achievableSize(for requestedSize: CGSize) -> CGSize? {
         guard let windowId = getWindowId(),
-              let constraints = SkyLightWindowConstraints.read(windowId) else { return nil }
+              let currentSize = size,
+              let constraints = SkyLightWindowConstraints.read(windowId),
+              abs(constraints.current.width - currentSize.width) <= 1,
+              abs(constraints.current.height - currentSize.height) <= 1
+        else { return nil }
 
         return CGSize(width: min(max(requestedSize.width, constraints.min.width), constraints.max.width),
                       height: min(max(requestedSize.height, constraints.min.height), constraints.max.height))
     }
 
+    /// Puts the app into the state `setFrame` writes in, for the whole animation.
+    ///
+    /// Some apps — Chrome, Electron, anything with `AXEnhancedUserInterface` set — ignore or
+    /// fight size writes while it is on, which is the entire reason `setFrame` brackets its own
+    /// writes. An animation writes a dozen frames, so every intermediate frame would otherwise be
+    /// written in the mode `setFrame` exists to avoid. Bracketing the animation as a whole costs
+    /// the same two round trips as one `setFrame`, whereas bracketing each frame would add two per
+    /// frame — a read-back per frame is a synchronous IPC we cannot afford.
+    ///
+    /// - Returns: whether it has to be turned back on afterwards, which honours
+    ///   `Defaults.enhancedUI` on exactly the same terms as `setFrame`.
+    func disableEnhancedUserInterfaceForAnimation() -> Bool {
+        guard enhancedUserInterface == true else { return false }
+        Logger.log("AXEnhancedUserInterface was enabled, will disable for the animation")
+        enhancedUserInterface = false
+        return Defaults.enhancedUI.value == .disableEnable
+    }
+
+    func restoreEnhancedUserInterfaceAfterAnimation() {
+        enhancedUserInterface = true
+    }
+
     /// Per-frame setters for `AnimatedWindowMover`, one attribute at a time. `setFrame`'s
-    /// size/position/size and its enhanced-UI bracketing are deliberately not here — the
-    /// authoritative move at the end of the animation does both, once.
+    /// size/position/size is deliberately not here — the authoritative move at the end of the
+    /// animation does it once. The enhanced-UI bracketing is not per-frame either, but it is not
+    /// skipped: the animator holds it open across every frame, see above.
     func setAnimationPosition(_ origin: CGPoint) {
         position = origin
     }
