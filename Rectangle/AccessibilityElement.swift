@@ -168,6 +168,14 @@ class AccessibilityElement {
         guard let subrole = subrole else { return nil }
         return subrole == .systemDialog
     }
+
+    /// Stricter than `isWindow`, which only checks the role. A layout action needs this: Xcode's
+    /// Quick Help, and anything else with an `AXFloatingWindow` or `AXDialog` subrole, has the
+    /// window role and would otherwise be given a grid cell.
+    var isStandardWindow: Bool? {
+        guard let subrole = subrole else { return nil }
+        return subrole == .standardWindow
+    }
     
     private var position: CGPoint? {
         get {
