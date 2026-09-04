@@ -23,7 +23,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>rectangle2</string>
+				<string>rectangle</string>
 			</array>
 		</dict>
 	</array>
@@ -43,11 +43,5 @@
 	<string>NSApplication</string>
 	<key>SUEnableAutomaticChecks</key>
 	<false/>
-	<key>SUFeedURL</key>
-	<string>https://rectangleapp.com/downloads/updates.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>lpt9M3PhocbZ3MZiLH+crEqRfU11kfoNzGxSqiEIdvM=</string>
-	<key>SUScheduledCheckInterval</key>
-	<integer>172800</integer>
 </dict>
 </plist>

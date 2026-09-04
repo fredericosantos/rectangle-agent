@@ -7,19 +7,17 @@
 //
 
 import Cocoa
-import Sparkle
 import ServiceManagement
 import os.log
 
 @NSApplicationMain
 class AppDelegate: NSObject, NSApplicationDelegate {
 
-    static let launcherAppId = "com.knollsoft.Rectangle2Launcher"
+    static let launcherAppId = "com.knollsoft.RectangleLauncher"
 
     private let accessibilityAuthorization = AccessibilityAuthorization()
     private let statusItem = RectangleStatusItem.instance
     static let windowHistory = WindowHistory()
-    static let updaterController = SPUStandardUpdaterController(updaterDelegate: nil, userDriverDelegate: nil)
 
     private var shortcutManager: ShortcutManager!
     private var windowManager: WindowManager!
@@ -66,10 +64,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         mainStatusMenu.autoenablesItems = false
         addWindowActionMenuItems()
  
-        checkAutoCheckForUpdates()
-        
         Notification.Name.configImported.onPost(using: { _ in
-            self.checkAutoCheckForUpdates()
             self.statusItem.refreshVisibility()
             self.applicationToggle.reloadFromDefaults()
             self.shortcutManager.reloadFromDefaults()
@@ -111,10 +106,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationWillBecomeActive(_ notification: Notification) {
         Notification.Name.appWillBecomeActive.post()
-    }
-    
-    func checkAutoCheckForUpdates() {
-        Self.updaterController.updater.automaticallyChecksForUpdates = Defaults.SUEnableAutomaticChecks.enabled
     }
     
     func accessibilityTrusted() {
@@ -251,9 +242,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     
-    @IBAction func checkForUpdates(_ sender: Any) {
-        Self.updaterController.checkForUpdates(sender)
-    }
+    /// Deliberately does nothing. This fork shares upstream's bundle identifier, and
+    /// upstream's appcast always advertises a higher version, so a working updater would
+    /// replace this build with stock Rectangle on the first check. The app is built from
+    /// source; it updates by being rebuilt. See also the removed SUFeedURL in Info.plist.
+    @IBAction func checkForUpdates(_ sender: Any) {}
     
     @IBAction func authorizeAccessibility(_ sender: Any) {
         accessibilityAuthorization.showAuthorizationWindow()

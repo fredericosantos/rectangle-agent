@@ -35,7 +35,7 @@ extension Defaults {
             codableDefaults[exportableDefault.key] = exportableDefault.toCodable()
         }
                 
-        let config = Config(bundleId: Bundle.main.bundleIdentifier ?? "com.knollsoft.Rectangle2",
+        let config = Config(bundleId: Bundle.main.bundleIdentifier ?? "com.knollsoft.Rectangle",
                             version: version,
                             shortcuts: shortcuts,
                             defaults: codableDefaults)
