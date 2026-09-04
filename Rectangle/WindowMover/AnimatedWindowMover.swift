@@ -111,7 +111,11 @@ class AnimatedWindowMover {
     ///
     /// Main-thread only — `animate` hops to main, which is also where `Timer` needs to run, so
     /// no lock is involved.
-    private var animations: [AccessibilityElement: (timer: Timer, target: CGRect)] = [:]
+    ///
+    /// `restoresEnhancedUI` is the obligation to turn the app's `AXEnhancedUserInterface` back on,
+    /// held for the length of the animation rather than per frame — see
+    /// `disableEnhancedUserInterfaceForAnimation()`.
+    private var animations: [AccessibilityElement: (timer: Timer, target: CGRect, restoresEnhancedUI: Bool)] = [:]
 
     /// Where an in-flight animation is heading, if there is one.
     ///
@@ -122,6 +126,21 @@ class AnimatedWindowMover {
     /// and hands the calculation a rect the user never saw the window at.
     func targetFrame(for windowElement: AccessibilityElement) -> CGRect? {
         animations[windowElement]?.target
+    }
+
+    /// Drops any animation in flight on this window without running its completion.
+    ///
+    /// For the paths that write a window's frame themselves instead of going through `animate` —
+    /// `.restore` is one, and it returns from `WindowManager.execute` before any of the animated
+    /// machinery. A live animation would otherwise keep writing frames over the restored window
+    /// and its authoritative move would land it back at the destination the user just undid.
+    ///
+    /// Unlike a takeover inside `start`, the enhanced-UI bracket is closed rather than inherited:
+    /// nothing is going to reopen it.
+    func cancel(_ windowElement: AccessibilityElement) {
+        guard let animation = animations.removeValue(forKey: windowElement) else { return }
+        animation.timer.invalidate()
+        if animation.restoresEnhancedUI { windowElement.restoreEnhancedUserInterfaceAfterAnimation() }
     }
 
     func animate(_ windowElement: AccessibilityElement,
@@ -141,7 +160,13 @@ class AnimatedWindowMover {
         /// Take over any animation already running on this window instead of racing it. The old
         /// completion is dropped on purpose — that action was superseded before it landed, so it
         /// should not record history or warp the cursor.
-        animations.removeValue(forKey: windowElement)?.timer.invalidate()
+        ///
+        /// Its enhanced-UI bracket is inherited rather than closed and reopened: the app's
+        /// setting still has to come back exactly once, and re-disabling what is already disabled
+        /// would cost two more round trips and read back `false`, losing the obligation.
+        let superseded = animations.removeValue(forKey: windowElement)
+        superseded?.timer.invalidate()
+        let inheritedEnhancedUI = superseded?.restoresEnhancedUI ?? false
 
         let startRect = windowElement.frame
 
@@ -150,9 +175,15 @@ class AnimatedWindowMover {
               startRect != targetRect,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         else {
+            if inheritedEnhancedUI { windowElement.restoreEnhancedUserInterfaceAfterAnimation() }
             completion()
             return
         }
+
+        /// Once for the whole animation, not once per frame: without this every intermediate
+        /// frame is written in the mode `setFrame` disables precisely because some apps fight
+        /// size writes while it is on.
+        let restoresEnhancedUI = windowElement.disableEnhancedUserInterfaceForAnimation() || inheritedEnhancedUI
 
         /// A pure move needs no size write at all.
         let animatesSize = startRect.size != targetRect.size
@@ -170,15 +201,20 @@ class AnimatedWindowMover {
             /// would stretch the animation past its duration and queue a burst of catch-up frames.
             let progress = min(1.0, (CACurrentMediaTime() - startTime) / duration)
 
-            guard progress < 1.0 else {
+            /// Stopping is always safe, at any progress: the caller's authoritative `setFrame`
+            /// lands the window exactly, and does the size/position/size dance a real move needs.
+            func finish() {
                 timer.invalidate()
                 self?.animations.removeValue(forKey: windowElement)
                 Self.logFrameRate(frames: frames,
                                   writeTime: writeTime,
                                   elapsed: CACurrentMediaTime() - startTime)
-                /// The caller's authoritative `setFrame` lands the window exactly, and does the
-                /// size/position/size dance and the enhanced-UI bracketing that a real move needs.
+                if restoresEnhancedUI { windowElement.restoreEnhancedUserInterfaceAfterAnimation() }
                 completion()
+            }
+
+            guard progress < 1.0 else {
+                finish()
                 return
             }
 
@@ -195,12 +231,29 @@ class AnimatedWindowMover {
 
             writeTime += CACurrentMediaTime() - writeStart
             frames += 1
+
+            /// The app cannot keep up, so stop asking it to. Every further frame would queue
+            /// behind writes that already overran their slot, which makes the window arrive late
+            /// rather than smoothly.
+            if Self.exceedsFrameBudget(frames: frames, writeTime: writeTime, frameInterval: Self.frameInterval) {
+                Logger.log("animation: AX writes exceed the frame budget, skipping to the final frame")
+                finish()
+            }
         }
 
         /// `.common` keeps frames coming while a menu or a window drag is tracking the run loop.
         RunLoop.main.add(timer, forMode: .common)
 
-        animations[windowElement] = (timer, targetRect)
+        animations[windowElement] = (timer, targetRect, restoresEnhancedUI)
+    }
+
+    /// Whether the measurement `logFrameRate` reports has already ruled out the configured rate.
+    ///
+    /// A frame cannot arrive faster than its own writes complete, so a mean write cost above the
+    /// frame interval means the animation is running at less than the requested rate no matter
+    /// what the timer does — and the shortfall compounds, because the timer keeps firing.
+    static func exceedsFrameBudget(frames: Int, writeTime: TimeInterval, frameInterval: TimeInterval) -> Bool {
+        frames > 0 && writeTime / Double(frames) > frameInterval
     }
 
     /// What the animation actually managed, versus what it could have.
@@ -230,17 +283,24 @@ class AnimatedWindowMover {
         return 1.0 / min(max(framesPerSecond, minimumFramesPerSecond), maximumFramesPerSecond)
     }
 
-    /// Both origin and size follow the configured curve — see `WindowAnimationEasing`. Only
-    /// `.back` travels past its target, and it does so on both: a size overshoot is not a squash,
-    /// it is a real resize, so the app re-lays-out its content at a size it was never asked for.
+    /// The origin follows the configured curve — see `WindowAnimationEasing`. The size follows it
+    /// too, except that it never travels past its target: overshoot is for position only.
+    ///
+    /// A size overshoot is not a squash, it is a real resize, so the app re-lays-out its content
+    /// at a size it was never asked for. Worse, near a window's maximum the WindowServer silently
+    /// clamps it, so the overshoot the last frames are supposed to settle back *from* never
+    /// happened and those frames snap instead. Clamping the size's progress at 1 keeps it
+    /// monotonic under `.back`: the size arrives slightly early and holds while the origin
+    /// finishes its swing.
     static func interpolate(from startRect: CGRect,
                             to endRect: CGRect,
                             progress: Double,
                             easing: WindowAnimationEasing = Defaults.windowAnimationEasing.value) -> CGRect {
         let eased = CGFloat(easing.apply(progress))
+        let sizeEased = min(eased, 1.0)
         return CGRect(x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * eased,
                       y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * eased,
-                      width: startRect.size.width + (endRect.size.width - startRect.size.width) * eased,
-                      height: startRect.size.height + (endRect.size.height - startRect.size.height) * eased)
+                      width: startRect.size.width + (endRect.size.width - startRect.size.width) * sizeEased,
+                      height: startRect.size.height + (endRect.size.height - startRect.size.height) * sizeEased)
     }
 }
