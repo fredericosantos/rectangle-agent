@@ -97,7 +97,7 @@ class Defaults {
     static let internalTilingNotified = BoolDefault(key: "internalTilingNotified")
     static let screensOrderedByX = OptionalBoolDefault(key: "screensOrderedByX")
     static let windowAnimation = OptionalBoolDefault(key: "windowAnimation")
-    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.20)
+    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: 0.25)
     static let windowAnimationFramesPerSecond = FloatDefault(key: "windowAnimationFramesPerSecond", defaultValue: 60)
     static let windowAnimationEasing = IntEnumDefault<WindowAnimationEasing>(key: "windowAnimationEasing", defaultValue: .quadratic)
     
