@@ -179,7 +179,7 @@ extension WindowManager {
             return nil
         }
 
-        plan.debugLog.forEach(Logger.log)
+        plan.debugLog.forEach { Logger.log($0) }
 
         let adjustments: [CooperativeCornerWindowAdjustment] = plan.adjustments.compactMap { adjustment in
             guard let element = elementsById[adjustment.id] else { return nil }
@@ -341,7 +341,7 @@ extension WindowManager {
             return
         }
 
-        cleanupPlan.debugLog.forEach(Logger.log)
+        cleanupPlan.debugLog.forEach { Logger.log($0) }
         let cleanupAdjustments = applicationAdjustments(for: cleanupPlan.adjustments, elementsById: elementsById)
         guard cleanupAdjustments.contains(where: { adjustment in
             CooperativeCornerResize.frameNeedsApplication(currentFrame: adjustment.element.frame.screenFlipped,
@@ -386,7 +386,7 @@ extension WindowManager {
             return
         }
 
-        correctionPlan.debugLog.forEach(Logger.log)
+        correctionPlan.debugLog.forEach { Logger.log($0) }
         applyCleanupAdjustments(applicationAdjustments(for: correctionPlan.adjustments, elementsById: elementsById),
                                 oldFocusedFrame: observedSourceFrame,
                                 solvedFocusedFrame: correctionPlan.focusedFrame,
@@ -1322,7 +1322,7 @@ extension WindowManager {
             return nil
         }
 
-        correctionPlan.debugLog.forEach(Logger.log)
+        correctionPlan.debugLog.forEach { Logger.log($0) }
         return plan.replacingGeometry(with: correctionPlan)
     }
 
@@ -1355,7 +1355,7 @@ extension WindowManager {
             return nil
         }
 
-        correctionPlan.debugLog.forEach(Logger.log)
+        correctionPlan.debugLog.forEach { Logger.log($0) }
         let elementsById = Dictionary(uniqueKeysWithValues: plan.adjustments.map { ($0.id, $0.element) })
         let correctionAdjustments: [CooperativeCornerWindowAdjustment] = correctionPlan.adjustments.compactMap { adjustment in
             guard let element = elementsById[adjustment.id] else { return nil }

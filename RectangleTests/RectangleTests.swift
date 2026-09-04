@@ -4142,55 +4142,26 @@ class AnimatedWindowMoverTests: XCTestCase {
         }
     }
 
-    /// The gap Rectangle inserts between a window and the screen edge. `alignedOrigin` treats an
-    /// area within this distance of the visible frame as being against that edge.
+    /// The gap Rectangle inserts between a window and the screen edge.
     private var gap: CGFloat { CGFloat(Defaults.gapSize.value) }
 
-    /// A screen-sized visible frame in bottom-left coordinates, matching what the movers receive.
+    /// A screen-sized visible frame, in the same space the aligner works in.
     private var visibleFrame: CGRect { CGRect(x: 0, y: 0, width: 1600, height: 1000) }
 
-    /// A fixed-size window sent to the right half must sit against the right edge of that half,
-    /// not float in the middle of it. This is the case that reads as broken: the window looks
-    /// like it ignored the command.
-    func testFixedSizeWindowHugsTheRightEdge() {
-        let window = CGRect(x: 0, y: 0, width: 400, height: 300)
-        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
-
-        let placed = CenteringFixedSizedWindowMover.aligned(window, in: rightHalf, visibleFrameOfScreen: visibleFrame)
-
-        XCTAssertEqual(placed.size, window.size, "a fixed-size window must keep its size")
-        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
-        XCTAssertEqual(visibleFrame.maxX - placed.maxX, gap, accuracy: 0.5, "gap must survive")
+    /// Places `window` in a proposed area exactly as `FixedSizeWindowMover` does.
+    ///
+    /// `area` is the un-gapped rect the calculation produced — `WindowCalculationResult.initialRect`
+    /// — which is what the shared edges come from; the movers place inside the gapped rect. Basic
+    /// alignment is covered by `ClampedWindowAlignerTests`; these tests are about placement staying
+    /// put across a cycling action, which is what drifts when the edges are derived wrongly.
+    private func placed(_ window: CGRect, inUngappedArea area: CGRect) -> CGRect {
+        ClampedWindowAligner.aligned(window: window,
+                                     inZone: area.insetBy(dx: gap, dy: gap),
+                                     sharedEdges: edges(ofUngappedArea: area))
     }
 
-    func testFixedSizeWindowHugsTheLeftEdge() {
-        let window = CGRect(x: 1200, y: 0, width: 400, height: 300)
-        let leftHalf = CGRect(x: gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
-
-        let placed = CenteringFixedSizedWindowMover.aligned(window, in: leftHalf, visibleFrameOfScreen: visibleFrame)
-
-        XCTAssertEqual(placed.minX, leftHalf.minX, accuracy: 0.5)
-        XCTAssertEqual(placed.minX - visibleFrame.minX, gap, accuracy: 0.5, "gap must survive")
-    }
-
-    /// An area spanning both edges is a maximize, where centering is the right answer.
-    func testFixedSizeWindowCentersWhenAreaSpansBothEdges() {
-        let window = CGRect(x: 0, y: 0, width: 400, height: 300)
-        let full = CGRect(x: gap, y: gap, width: 1600 - gap * 2, height: 1000 - gap * 2)
-
-        let placed = CenteringFixedSizedWindowMover.aligned(window, in: full, visibleFrameOfScreen: visibleFrame)
-
-        XCTAssertEqual(placed.midX, full.midX, accuracy: 0.5)
-    }
-
-    /// An area touching neither edge is a centering action, so centering is right there too.
-    func testFixedSizeWindowCentersWhenAreaTouchesNeitherEdge() {
-        let window = CGRect(x: 0, y: 0, width: 200, height: 300)
-        let middle = CGRect(x: 600, y: 300, width: 400, height: 400)
-
-        let placed = CenteringFixedSizedWindowMover.aligned(window, in: middle, visibleFrameOfScreen: visibleFrame)
-
-        XCTAssertEqual(placed.midX, middle.midX, accuracy: 0.5)
+    private func edges(ofUngappedArea area: CGRect) -> Edge {
+        EdgeAlignment.edgesAndCorners.alignmentEdges(for: area, in: visibleFrame)
     }
 
     /// Cycling a right-side action through 1/2, 2/3 and 1/3 changes the proposed area's width but
@@ -4200,10 +4171,10 @@ class AnimatedWindowMoverTests: XCTestCase {
     func testRepeatedRightSideActionsDoNotMoveAnUnresizableWidth() {
         let window = CGRect(x: 0, y: 0, width: 700, height: 400)
 
-        let placements = [0.5, 2.0 / 3.0, 1.0 / 3.0].map { fraction -> CGRect in
-            let width = 1600 * fraction
-            let area = CGRect(x: 1600 - width + gap, y: gap, width: width - gap * 2, height: 1000 - gap * 2)
-            return CenteringFixedSizedWindowMover.aligned(window, in: area, visibleFrameOfScreen: visibleFrame)
+        let placements: [CGRect] = [0.5, 2.0 / 3.0, 1.0 / 3.0].map { (fraction: Double) -> CGRect in
+            let width: CGFloat = 1600 * CGFloat(fraction)
+            let area = CGRect(x: 1600 - width, y: 0, width: width, height: 1000)
+            return placed(window, inUngappedArea: area)
         }
 
         for placement in placements.dropFirst() {
@@ -4217,10 +4188,10 @@ class AnimatedWindowMoverTests: XCTestCase {
     func testRepeatedCenterActionsDoNotMoveAnUnresizableWidth() {
         let window = CGRect(x: 0, y: 0, width: 700, height: 400)
 
-        let placements = [0.5, 2.0 / 3.0, 1.0 / 3.0].map { fraction -> CGRect in
-            let width = 1600 * fraction
+        let placements: [CGRect] = [0.5, 2.0 / 3.0, 1.0 / 3.0].map { (fraction: Double) -> CGRect in
+            let width: CGFloat = 1600 * CGFloat(fraction)
             let area = CGRect(x: (1600 - width) / 2, y: 200, width: width, height: 600)
-            return CenteringFixedSizedWindowMover.aligned(window, in: area, visibleFrameOfScreen: visibleFrame)
+            return placed(window, inUngappedArea: area)
         }
 
         for placement in placements.dropFirst() {
@@ -4232,11 +4203,12 @@ class AnimatedWindowMoverTests: XCTestCase {
     /// toward — centering an oversized window breaks the gap on both sides at once.
     func testOversizedFixedSizeWindowStillHugsTheRightEdge() {
         let window = CGRect(x: 0, y: 0, width: 1000, height: 300)
-        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
+        let rightHalf = CGRect(x: 800, y: 0, width: 800, height: 1000)
 
-        let placed = CenteringFixedSizedWindowMover.aligned(window, in: rightHalf, visibleFrameOfScreen: visibleFrame)
+        let result = placed(window, inUngappedArea: rightHalf)
 
-        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
+        XCTAssertEqual(result.size, window.size, "a fixed-size window must keep its size")
+        XCTAssertEqual(result.maxX, visibleFrame.maxX - gap, accuracy: 0.5, "gap must survive")
     }
 
     /// maximizeHeight proposes the window's own x and width with the screen's full height, so the
@@ -4245,7 +4217,8 @@ class AnimatedWindowMoverTests: XCTestCase {
     /// make the proposed area wider than the window and slide it sideways on a vertical action.
     func testMaximizeHeightLeavesTheHorizontalAxisAlone() {
         let window = CGRect(x: 137, y: 400, width: 620, height: 300)
-        let proposed = CGRect(x: window.minX, y: gap, width: window.width, height: 1000 - gap * 2)
+        let fullHeight = CGRect(x: window.minX, y: 0, width: window.width, height: 1000)
+        let proposed = fullHeight.insetBy(dx: 0, dy: gap)
 
         let achievableSizes = [proposed.size,                                   // fully resizable
                                window.size,                                     // cannot grow taller
@@ -4253,7 +4226,9 @@ class AnimatedWindowMoverTests: XCTestCase {
         for achievable in achievableSizes {
             let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
                                                    achievableSize: achievable,
-                                                   visibleFrameOfScreen: visibleFrame, action: nil)
+                                                   visibleFrameOfScreen: visibleFrame,
+                                                   sharedEdges: edges(ofUngappedArea: fullHeight),
+                                                   action: nil)
             XCTAssertEqual(placed.minX, window.minX, accuracy: 0.5, "achievable \(achievable)")
             XCTAssertEqual(placed.width, window.width, accuracy: 0.5, "achievable \(achievable)")
         }
@@ -4263,24 +4238,30 @@ class AnimatedWindowMoverTests: XCTestCase {
     /// proposed width must still be re-anchored to the edge it was sent toward.
     func testAClampedWidthStillReanchorsWhenTheActionAsksForOne() {
         let window = CGRect(x: 0, y: 0, width: 700, height: 400)
-        let rightHalf = CGRect(x: 800 + gap, y: gap, width: 800 - gap * 2, height: 1000 - gap * 2)
+        let rightHalf = CGRect(x: 800, y: 0, width: 800, height: 1000)
 
-        let placed = WindowManager.destination(proposedRect: rightHalf, currentRect: window,
+        let placed = WindowManager.destination(proposedRect: rightHalf.insetBy(dx: gap, dy: gap),
+                                               currentRect: window,
                                                achievableSize: window.size,
-                                               visibleFrameOfScreen: visibleFrame, action: nil)
+                                               visibleFrameOfScreen: visibleFrame,
+                                               sharedEdges: edges(ofUngappedArea: rightHalf),
+                                               action: nil)
 
         XCTAssertEqual(placed.width, window.width, accuracy: 0.5)
-        XCTAssertEqual(placed.maxX, rightHalf.maxX, accuracy: 0.5)
+        XCTAssertEqual(placed.maxX, rightHalf.maxX - gap, accuracy: 0.5)
     }
 
     /// A missing constraint query must not silently resize the window to the proposed height.
     func testDestinationKeepsTheCurrentSizeWhenConstraintsAreUnavailable() {
         let window = CGRect(x: 137, y: 400, width: 620, height: 300)
-        let proposed = CGRect(x: window.minX, y: gap, width: window.width, height: 1000 - gap * 2)
+        let fullHeight = CGRect(x: window.minX, y: 0, width: window.width, height: 1000)
+        let proposed = fullHeight.insetBy(dx: 0, dy: gap)
 
         let placed = WindowManager.destination(proposedRect: proposed, currentRect: window,
                                                achievableSize: nil,
-                                               visibleFrameOfScreen: visibleFrame, action: nil)
+                                               visibleFrameOfScreen: visibleFrame,
+                                               sharedEdges: edges(ofUngappedArea: fullHeight),
+                                               action: nil)
 
         XCTAssertEqual(placed.size, window.size)
     }
