@@ -2524,6 +2524,55 @@
                                                                     <real value="3.4028234663852886e+38"/>
                                                                 </customSpacing>
                                                             </stackView>
+                                                            <stackView distribution="fill" orientation="horizontal" alignment="centerY" spacing="18" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Fr1-Ow-000">
+                                                                <rect key="frame" x="67" y="0.0" width="278" height="19"/>
+                                                                <subviews>
+                                                                    <stackView distribution="fill" orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Fr2-Ls-001">
+                                                                        <rect key="frame" x="0.0" y="2" width="100" height="16"/>
+                                                                        <subviews>
+                                                                            <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Fr3-Tf-002">
+                                                                                <rect key="frame" x="-2" y="0.0" width="75" height="16"/>
+                                                                                <textFieldCell key="cell" lineBreakMode="clipping" alignment="right" title="Fill Rest" id="Fr4-Tc-003">
+                                                                                    <font key="font" usesAppearanceFont="YES"/>
+                                                                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                                                </textFieldCell>
+                                                                            </textField>
+                                                                            <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="Fr5-Iv-004">
+                                                                                <rect key="frame" x="79" y="1" width="21" height="14"/>
+                                                                                <constraints>
+                                                                                    <constraint firstAttribute="height" constant="14" id="Fr7-Ch-006"/>
+                                                                                    <constraint firstAttribute="width" constant="21" id="Fr8-Cw-007"/>
+                                                                                </constraints>
+                                                                                <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" id="Fr6-Ic-005"/>
+                                                                            </imageView>
+                                                                        </subviews>
+                                                                        <visibilityPriorities>
+                                                                            <integer value="1000"/>
+                                                                            <integer value="1000"/>
+                                                                        </visibilityPriorities>
+                                                                        <customSpacing>
+                                                                            <real value="3.4028234663852886e+38"/>
+                                                                            <real value="3.4028234663852886e+38"/>
+                                                                        </customSpacing>
+                                                                    </stackView>
+                                                                    <customView translatesAutoresizingMaskIntoConstraints="NO" id="Fr9-Sv-008" customClass="MASShortcutView">
+                                                                        <rect key="frame" x="118" y="0.0" width="160" height="19"/>
+                                                                        <constraints>
+                                                                            <constraint firstAttribute="width" constant="160" id="FrA-Cw-009"/>
+                                                                            <constraint firstAttribute="height" constant="19" id="FrB-Ch-010"/>
+                                                                        </constraints>
+                                                                    </customView>
+                                                                </subviews>
+                                                                <visibilityPriorities>
+                                                                    <integer value="1000"/>
+                                                                    <integer value="1000"/>
+                                                                </visibilityPriorities>
+                                                                <customSpacing>
+                                                                    <real value="3.4028234663852886e+38"/>
+                                                                    <real value="3.4028234663852886e+38"/>
+                                                                </customSpacing>
+                                                            </stackView>
                                                         </subviews>
                                                         <visibilityPriorities>
                                                             <integer value="1000"/>
@@ -2538,8 +2587,10 @@
                                                             <integer value="1000"/>
                                                             <integer value="1000"/>
                                                             <integer value="1000"/>
+                                                            <integer value="1000"/>
                                                         </visibilityPriorities>
                                                         <customSpacing>
+                                                            <real value="3.4028234663852886e+38"/>
                                                             <real value="3.4028234663852886e+38"/>
                                                             <real value="3.4028234663852886e+38"/>
                                                             <real value="3.4028234663852886e+38"/>
@@ -2631,6 +2682,7 @@
                         <outlet property="maximizeHeightShortcutView" destination="0L5-5g-6s0" id="b6h-ZP-sM9"/>
                         <outlet property="maximizeShortcutView" destination="SqN-WJ-u3L" id="hYh-vr-eG2"/>
                         <outlet property="moveDownShortcutView" destination="nyf-lf-cNc" id="mfY-cx-SqL"/>
+                        <outlet property="fillRestShortcutView" destination="Fr9-Sv-008" id="FrC-Ou-011"/>
                         <outlet property="moveLeftShortcutView" destination="wqe-dP-72p" id="Ar8-Do-Jfr"/>
                         <outlet property="moveRightShortcutView" destination="Ksl-60-1S2" id="9D9-eO-irR"/>
                         <outlet property="moveUpShortcutView" destination="POq-dE-gsa" id="1JW-Of-NUE"/>

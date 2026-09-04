@@ -49,6 +49,7 @@ class PrefsViewController: NSViewController {
     @IBOutlet weak var moveRightShortcutView: MASShortcutView!
     @IBOutlet weak var moveUpShortcutView: MASShortcutView!
     @IBOutlet weak var moveDownShortcutView: MASShortcutView!
+    @IBOutlet weak var fillRestShortcutView: MASShortcutView!
     
     @IBOutlet weak var firstFourthShortcutView: MASShortcutView!
     @IBOutlet weak var secondFourthShortcutView: MASShortcutView!
@@ -101,6 +102,7 @@ class PrefsViewController: NSViewController {
             .moveRight: moveRightShortcutView,
             .moveUp: moveUpShortcutView,
             .moveDown: moveDownShortcutView,
+            .fillRest: fillRestShortcutView,
             .firstFourth: firstFourthShortcutView,
             .secondFourth: secondFourthShortcutView,
             .thirdFourth: thirdFourthShortcutView,
