@@ -1,0 +1,91 @@
+project:
+    name: rectangle-agent
+    number: 20
+    owner: fredericosantos
+repositories:
+    - fredericosantos/rectangle-agent
+defaults:
+    priority: medium
+    status: todo
+    labels:
+        - pm-tracked
+fields:
+    priority:
+        field: Priority
+        values:
+            critical: Critical
+            high: High
+            low: Low
+            medium: Medium
+    status:
+        field: Status
+        values:
+            done: Done
+            in_progress: In Progress
+            todo: Todo
+triage:
+    estimate:
+        query: is:issue is:open -has:estimate
+        apply: {}
+        interactive:
+            estimate: true
+    tracked:
+        query: is:issue is:open -label:pm-tracked
+        apply:
+            labels:
+                - pm-tracked
+            fields:
+                priority: p1
+                status: backlog
+        interactive:
+            status: true
+metadata:
+    project:
+        id: PVT_kwHOABEWL84Bta_-
+    fields:
+        - name: Title
+          id: PVTF_lAHOABEWL84Bta_-zhrkj7s
+          data_type: TITLE
+        - name: Assignees
+          id: PVTF_lAHOABEWL84Bta_-zhrkj7w
+          data_type: ASSIGNEES
+        - name: Status
+          id: PVTSSF_lAHOABEWL84Bta_-zhrkj70
+          data_type: SINGLE_SELECT
+          options:
+            - name: Todo
+              id: f75ad846
+            - name: In Progress
+              id: 47fc9ee4
+            - name: Done
+              id: "98236657"
+        - name: Labels
+          id: PVTF_lAHOABEWL84Bta_-zhrkj74
+          data_type: LABELS
+        - name: Linked pull requests
+          id: PVTF_lAHOABEWL84Bta_-zhrkj78
+          data_type: LINKED_PULL_REQUESTS
+        - name: Milestone
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8A
+          data_type: MILESTONE
+        - name: Repository
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8E
+          data_type: REPOSITORY
+        - name: Reviewers
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8M
+          data_type: REVIEWERS
+        - name: Parent issue
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8Q
+          data_type: PARENT_ISSUE
+        - name: Sub-issues progress
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8U
+          data_type: SUB_ISSUES_PROGRESS
+        - name: Created
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8Y
+          data_type: CREATED
+        - name: Updated
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8c
+          data_type: UPDATED
+        - name: Closed
+          id: PVTF_lAHOABEWL84Bta_-zhrkj8g
+          data_type: CLOSED
