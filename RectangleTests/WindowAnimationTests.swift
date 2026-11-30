@@ -454,3 +454,88 @@ final class WindowMoveAnimationOwnProcessTests: XCTestCase {
         XCTAssertNotNil(WindowMoveAnimation.forRestore(to: target, of: other, source: .keyboardShortcut))
     }
 }
+
+final class WindowAnimationPreferenceTests: XCTestCase {
+    private var saved: (Float, Float, WindowAnimationEasing)!
+
+    override func setUp() {
+        saved = (Defaults.windowAnimationDuration.value, Defaults.windowAnimationFramesPerSecond.value,
+                 Defaults.windowAnimationEasing.value)
+    }
+
+    override func tearDown() {
+        Defaults.windowAnimationDuration.value = saved.0
+        Defaults.windowAnimationFramesPerSecond.value = saved.1
+        Defaults.windowAnimationEasing.value = saved.2
+    }
+
+    func testDefaultsKeepUpstreamBehaviour() {
+        XCTAssertEqual(WindowAnimationCurve.defaultDuration, 0.24)
+        // Unset keys fall back to the upstream values.
+        let key = "windowAnimationPreferenceTest_\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        XCTAssertEqual(FloatDefault(key: key, defaultValue: Float(WindowAnimationCurve.defaultDuration)).value, 0.24)
+        XCTAssertEqual(IntEnumDefault<WindowAnimationEasing>(key: key, defaultValue: .cubic).value, .cubic)
+        // The default ceiling reproduces upstream's 120 fps cap.
+        XCTAssertEqual(WindowAnimationPacing.defaultCeiling, 120)
+        XCTAssertEqual(WindowAnimationPacing(maximumRate: 240).rate, 120)
+        XCTAssertEqual(WindowAnimationPacing(maximumRate: 120).rate, 120)
+        // The default curve is upstream's curve.
+        for step in 0...20 {
+            let t = Double(step) / 20
+            XCTAssertEqual(WindowAnimationEasing.cubic.value(at: t), WindowAnimationCurve.value(at: t))
+        }
+    }
+
+    func testStoredIndicesKeepTheEarlierForkMeaning() {
+        XCTAssertEqual(WindowAnimationEasing.allCases.map(\.rawValue), Array(0...6))
+        XCTAssertEqual(WindowAnimationEasing(rawValue: 5), .exponential)
+        XCTAssertEqual(WindowAnimationEasing.exponential.value(at: 0.1), CGFloat(1 - pow(2, -1.0)), accuracy: 1e-9)
+        for easing in WindowAnimationEasing.allCases {
+            XCTAssertEqual(easing.value(at: 0), 0, accuracy: 1e-9, "\(easing)")
+            XCTAssertEqual(easing.value(at: 1), 1, accuracy: 1e-9, "\(easing)")
+        }
+    }
+
+    func testOutOfRangeValuesAreClamped() {
+        Defaults.windowAnimationDuration.value = 0.001
+        XCTAssertEqual(WindowAnimationCurve.duration, 0.05)
+        Defaults.windowAnimationDuration.value = 30
+        XCTAssertEqual(WindowAnimationCurve.duration, 0.8)
+        Defaults.windowAnimationFramesPerSecond.value = 1
+        XCTAssertEqual(WindowAnimationPacing.preferredCeiling, 15)
+        Defaults.windowAnimationFramesPerSecond.value = 1000
+        XCTAssertEqual(WindowAnimationPacing.preferredCeiling, 240)
+        let key = "windowAnimationPreferenceTest_\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        UserDefaults.standard.set(9, forKey: key)
+        XCTAssertEqual(IntEnumDefault<WindowAnimationEasing>(key: key, defaultValue: .cubic).value, .cubic)
+    }
+
+    func testStoredPreferencesReachTheAnimation() {
+        // The values the earlier fork left in the user's preferences.
+        Defaults.windowAnimationDuration.value = 0.18
+        Defaults.windowAnimationEasing.value = .exponential
+        Defaults.windowAnimationFramesPerSecond.value = 240
+
+        XCTAssertEqual(WindowAnimationCurve.duration, 0.18, accuracy: 1e-6)
+        XCTAssertEqual(Defaults.array.filter { ["windowAnimationDuration", "windowAnimationFramesPerSecond",
+                                                "windowAnimationEasing"].contains($0.key) }.count, 3)
+
+        var written: [CGRect] = []
+        let animation = WindowFrameAnimation(from: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                             to: CGRect(x: 1000, y: 0, width: 100, height: 100), startTime: 0,
+                                             duration: WindowAnimationCurve.duration,
+                                             curve: WindowAnimationCurve.preferredCurve,
+                                             write: { frame, _ in written.append(frame); return true },
+                                             cleanup: {}, completion: { _ in })
+        animation.tick(at: 0.09)
+        XCTAssertEqual(written.last?.minX ?? 0, 1000 * (1 - pow(2, -5)), accuracy: 0.5)
+        animation.tick(at: 0.2)
+        XCTAssertTrue(animation.isFinished)
+
+        let pacing = WindowAnimationPacing(maximumRate: 240, ceiling: WindowAnimationPacing.preferredCeiling)
+        XCTAssertEqual(pacing.rate, 240)
+        XCTAssertEqual(WindowAnimationPacing(maximumRate: 120, ceiling: 100).rate, 60)
+    }
+}

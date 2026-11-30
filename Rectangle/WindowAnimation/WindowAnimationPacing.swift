@@ -2,15 +2,24 @@ import Cocoa
 import QuartzCore
 
 struct WindowAnimationPacing {
+    static let defaultCeiling: Double = 120
+    static let frameRateRange: ClosedRange<Double> = 15...240
+    /// The windowAnimationFramesPerSecond preference, clamped.
+    static var preferredCeiling: Double {
+        min(max(Double(Defaults.windowAnimationFramesPerSecond.value), frameRateRange.lowerBound), frameRateRange.upperBound)
+    }
     let maximumRate: Int
+    /// The highest rate pacing chooses. Rates stay whole divisions of the display rate, so the result can be lower.
+    let ceiling: Double
     private var divisor = 1
     private var slow = 0
     private var fast = 0
     private var costs: [TimeInterval] = []
-    init(maximumRate: Int, initialRate: Double? = nil) {
+    init(maximumRate: Int, initialRate: Double? = nil, ceiling: Double = defaultCeiling) {
         self.maximumRate = max(1, maximumRate > 0 ? maximumRate : 60)
+        self.ceiling = ceiling
         let preferred = min(Double(self.maximumRate), initialRate ?? Double(self.maximumRate))
-        while rate > 120 || (rate > preferred && rate > 30) { divisor *= 2 }
+        while rate > ceiling || (rate > preferred && rate > 30) { divisor *= 2 }
     }
     var rate: Double { Double(maximumRate) / Double(divisor) }
     // Keep lower rates aligned to whole display refresh periods, including odd rates.
@@ -28,7 +37,7 @@ struct WindowAnimationPacing {
             if slow >= 3, rate > 30 { divisor *= 2; slow = 0; costs.removeAll() }
         } else {
             slow = 0
-            if divisor > 1, rate * 2 <= 120, tail < 0.65 * interval / 2 { fast += 1 } else { fast = 0 }
+            if divisor > 1, rate * 2 <= ceiling, tail < 0.65 * interval / 2 { fast += 1 } else { fast = 0 }
             if fast >= 12 { divisor /= 2; fast = 0; costs.removeAll() }
         }
     }

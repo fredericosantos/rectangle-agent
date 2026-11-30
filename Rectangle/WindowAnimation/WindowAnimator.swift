@@ -142,7 +142,7 @@ final class WindowAnimator {
     func animate(_ element: AccessibilityElement, from startingFrame: CGRect? = nil, to destination: CGRect,
                  duration: TimeInterval = WindowAnimationCurve.duration, resizeOnly: Bool = false, releasedSnap: Bool = false,
                  placement: WindowAnimationPlacement? = nil, profile: WindowAnimationProfile = .standard,
-                 offset: @escaping () -> CGPoint = { .zero }, curve: @escaping (Double) -> CGFloat = WindowAnimationCurve.value,
+                 offset: @escaping () -> CGPoint = { .zero }, curve: @escaping (Double) -> CGFloat = WindowAnimationCurve.preferredCurve,
                  cancellation: (() -> Void)? = nil, completion: @escaping (CGRect) -> Void) {
         guard WindowAnimator.enabled, let pid = element.pid, let id = element.windowId,
               let launch = WindowProcessIdentity.launchTime(for: pid) else { completion(.null); return }
@@ -300,8 +300,9 @@ final class WindowAnimator {
             return (a.isNull ? 0 : a.width * a.height) < (b.isNull ? 0 : b.width * b.height)
         }
         let maximumRate = screen?.maximumFramesPerSecond ?? 60
-        if let initialPacing, initialPacing.maximumRate == maximumRate { pacing = initialPacing }
-        else { pacing = WindowAnimationPacing(maximumRate: maximumRate, initialRate: initialPacing?.rate) }
+        let ceiling = WindowAnimationPacing.preferredCeiling
+        if let initialPacing, initialPacing.maximumRate == maximumRate, initialPacing.ceiling == ceiling { pacing = initialPacing }
+        else { pacing = WindowAnimationPacing(maximumRate: maximumRate, initialRate: initialPacing?.rate, ceiling: ceiling) }
         if let screen {
             let target = WindowAnimationDisplayLinkTarget { [weak self] in self?.tick(targetTimestamp: $0) }
             let link = screen.displayLink(target: target, selector: #selector(WindowAnimationDisplayLinkTarget.tick(_:)))

@@ -15,6 +15,9 @@ class Defaults {
     static let cornerCycleExpansionAxis = IntEnumDefault<CornerCycleExpansionMode>(key: "cornerCycleExpansionAxis", defaultValue: .horizontal)
     static let cooperativeCornerResize = BoolDefault(key: "cooperativeCornerResize")
     static let experimentalWindowAnimations = BoolDefault(key: "experimentalWindowAnimations")
+    static let windowAnimationDuration = FloatDefault(key: "windowAnimationDuration", defaultValue: Float(WindowAnimationCurve.defaultDuration))
+    static let windowAnimationFramesPerSecond = FloatDefault(key: "windowAnimationFramesPerSecond", defaultValue: Float(WindowAnimationPacing.defaultCeiling))
+    static let windowAnimationEasing = IntEnumDefault<WindowAnimationEasing>(key: "windowAnimationEasing", defaultValue: .cubic)
     static let showMinimumWindowSizeWarning = OptionalBoolDefault(key: "showMinimumWindowSizeWarning")
     static let allowAnyShortcut = BoolDefault(key: "allowAnyShortcut")
     static let windowSnapping = OptionalBoolDefault(key: "windowSnapping")
@@ -152,6 +155,9 @@ class Defaults {
         cornerCycleExpansionAxis,
         cooperativeCornerResize,
         experimentalWindowAnimations,
+        windowAnimationDuration,
+        windowAnimationFramesPerSecond,
+        windowAnimationEasing,
         allowAnyShortcut,
         windowSnapping,
         almostMaximizeHeight,
