@@ -79,6 +79,18 @@ final class BehaviorSettingsViewModel {
         }
     }
     
+    var animationDuration: Double {
+        didSet { Defaults.windowAnimationDuration.value = Float(animationDuration) }
+    }
+
+    var animationFramesPerSecond: Double {
+        didSet { Defaults.windowAnimationFramesPerSecond.value = Float(animationFramesPerSecond.rounded()) }
+    }
+
+    var animationEasing: WindowAnimationEasing {
+        didSet { Defaults.windowAnimationEasing.value = animationEasing }
+    }
+
     var combinedDisplayMode: Bool {
         didSet {
             Defaults.combinedDisplayMode.enabled = combinedDisplayMode
@@ -201,6 +213,9 @@ final class BehaviorSettingsViewModel {
         self.autoMaximize = !Defaults.autoMaximize.userDisabled
         self.greenButtonOverride = Defaults.greenButtonOverride.enabled
         self.experimentalAnimations = Defaults.experimentalWindowAnimations.enabled
+        self.animationDuration = WindowAnimationCurve.duration
+        self.animationFramesPerSecond = WindowAnimationPacing.preferredCeiling
+        self.animationEasing = Defaults.windowAnimationEasing.value
         self.combinedDisplayMode = Defaults.combinedDisplayMode.userEnabled
         self.repeatedMaximizeRestoresPrevious = Defaults.repeatedMaximizeRestoresPrevious.enabled
         
@@ -263,6 +278,9 @@ final class BehaviorSettingsViewModel {
         self.autoMaximize = !Defaults.autoMaximize.userDisabled
         self.greenButtonOverride = Defaults.greenButtonOverride.enabled
         self.experimentalAnimations = Defaults.experimentalWindowAnimations.enabled
+        self.animationDuration = WindowAnimationCurve.duration
+        self.animationFramesPerSecond = WindowAnimationPacing.preferredCeiling
+        self.animationEasing = Defaults.windowAnimationEasing.value
         self.combinedDisplayMode = Defaults.combinedDisplayMode.userEnabled
         self.repeatedMaximizeRestoresPrevious = Defaults.repeatedMaximizeRestoresPrevious.enabled
         

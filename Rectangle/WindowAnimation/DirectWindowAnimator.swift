@@ -33,11 +33,11 @@ final class DirectWindowAnimator {
         var sizeFeedback = WindowAnimationSizeFeedback()
         var resizePause = WindowAnimationResizePause()
         var handoff = WindowAnimationHandoff()
-        var recentWrites: [(time: TimeInterval, values: [CGFloat], velocity: [CGFloat])] = []
 
         init(origin: CGRect, destination: CGRect, placement: WindowAnimationPlacement, at time: TimeInterval,
+             duration: TimeInterval, curve: @escaping (Double) -> CGFloat,
              cleanup: @escaping () -> Void, completion: @escaping (CGRect) -> Void) {
-            motion = WindowKeyboardMotion(from: origin, to: destination, at: time)
+            motion = WindowKeyboardMotion(from: origin, to: destination, at: time, duration: duration, curve: curve)
             self.placement = placement
             self.cleanup = cleanup
             self.completion = completion
@@ -64,7 +64,6 @@ final class DirectWindowAnimator {
     private var intent = UUID()
     private let enabled: () -> Bool
     private let clock: () -> TimeInterval
-    private let smoothResize: Bool
     private let automaticallyAdvances: Bool
     private let environmentIsSafe: () -> Bool
     private let readServerFrame: (WindowAnimationElement) -> CGRect?
@@ -85,7 +84,7 @@ final class DirectWindowAnimator {
 
     init(enabled: @escaping () -> Bool = { WindowAnimator.enabled },
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         automaticallyAdvances: Bool = true, smoothResize: Bool = false,
+         automaticallyAdvances: Bool = true,
          frameInterval: TimeInterval = 1.0 / 60,
          environmentIsSafe: @escaping () -> Bool = { !MissionControl.isActive },
          serverFrame: @escaping (WindowAnimationElement) -> CGRect? = { element in
@@ -99,7 +98,6 @@ final class DirectWindowAnimator {
          }) {
         self.enabled = enabled
         self.clock = clock
-        self.smoothResize = smoothResize
         self.automaticallyAdvances = automaticallyAdvances
         self.drivingInterval = frameInterval
         self.environmentIsSafe = environmentIsSafe
@@ -319,7 +317,8 @@ final class DirectWindowAnimator {
         element.animationNeedsRecovery = false
         element.animationMotionApplied = true
         if profile == .keyboard, !releasedSnap, !resizeOnly, !isNativeResizeApp(element.bundleIdentifier) {
-            animateKeyboard(element, to: destination, placement: placement, generation: generation, completion: completion)
+            animateKeyboard(element, to: destination, placement: placement, generation: generation,
+                            duration: duration, curve: curve, completion: completion)
             return
         }
         if window == element { cancel() } else { finish() }
@@ -358,6 +357,7 @@ final class DirectWindowAnimator {
 
     private func animateKeyboard(_ element: WindowAnimationElement, to destination: CGRect,
                                  placement: WindowAnimationPlacement?, generation: UUID,
+                                 duration: TimeInterval, curve: @escaping (Double) -> CGFloat,
                                  completion: @escaping (CGRect) -> Void) {
         guard enabled(), environmentIsSafe(), element.isFullScreen != true,
               destination.isValidWindowFrame else { completion(.null); return }
@@ -373,29 +373,8 @@ final class DirectWindowAnimator {
             // compositor frame would move the window back along the old path.
             let actual = ax.isValidWindowFrame ? ax : (visible ?? ax)
             guard actual.isValidWindowFrame else { cancel(); completion(.null); return }
-            let observed = [actual.minX, actual.minY, actual.width, actual.height]
-            let corroborating = visible ?? actual
-            let accessible = [corroborating.minX, corroborating.minY, corroborating.width, corroborating.height]
-            // WindowServer may still show an earlier successful AX write. Match
-            // recent geometry before treating that delay as an external change.
-            let recent = session.recentWrites.filter { now - $0.time <= 0.06 }
-            var velocity = [CGFloat](repeating: 0, count: 4)
-            for index in velocity.indices {
-                if recent.contains(where: { abs($0.values[index] - accessible[index]) <= 2 }),
-                   let write = recent.last(where: { abs($0.values[index] - observed[index]) <= 2 }) {
-                    velocity[index] = write.velocity[index]
-                }
-            }
-            var driftLimits: [CGFloat] = [2, 2, 2, 2]
-            if placement.constrainToScreen {
-                let bounds = placement.screenFrame.insetBy(dx: placement.gap, dy: placement.gap)
-                driftLimits[0] = min(2, max(0, velocity[0] > 0 ? bounds.maxX - actual.maxX : actual.minX - bounds.minX))
-                driftLimits[1] = min(2, max(0, velocity[1] > 0 ? bounds.maxY - actual.maxY : actual.minY - bounds.minY))
-                if velocity[2] > 0 { driftLimits[2] = min(2, max(0, bounds.maxX - actual.maxX)) }
-                if velocity[3] > 0 { driftLimits[3] = min(2, max(0, bounds.maxY - actual.maxY)) }
-            }
             let screenChanged = session.placement.screenFrame != placement.screenFrame
-            session.motion = WindowKeyboardMotion(from: actual, to: destination, velocity: velocity, at: now, driftLimits: driftLimits)
+            session.motion = WindowKeyboardMotion(from: actual, to: destination, at: now, duration: duration, curve: curve)
             session.minimumHint = minimumHint(element)
             session.placement = placement
             session.previousFrame = actual
@@ -403,12 +382,11 @@ final class DirectWindowAnimator {
             session.lastWriteTime = now
             session.sizeFeedback = WindowAnimationSizeFeedback()
             session.resizePause = WindowAnimationResizePause()
-            session.recentWrites.removeAll(keepingCapacity: true)
             session.handoff = WindowAnimationHandoff()
             if screenChanged { startDriving() }
             DiagnosticTrace.event("keyboard-animation-retarget", fields: ["windowID": element.windowId ?? 0,
                 "source": [actual.minX, actual.minY, actual.width, actual.height],
-                "destination": [destination.minX, destination.minY, destination.width, destination.height], "velocity": velocity])
+                "destination": [destination.minX, destination.minY, destination.width, destination.height]])
             return
         }
 
@@ -439,7 +417,7 @@ final class DirectWindowAnimator {
         }
         let cleanup = restoreAccessibility ?? element.beginAnimatedAdjustment()
         keyboardSession = KeyboardSession(origin: origin, destination: destination, placement: placement,
-                                          at: now, cleanup: cleanup, completion: completion)
+                                          at: now, duration: duration, curve: curve, cleanup: cleanup, completion: completion)
         keyboardSession?.minimumHint = minimumHint(element)
         window = element
         lastEnvironmentCheck = now
@@ -463,7 +441,7 @@ final class DirectWindowAnimator {
                              width: frame.width.rounded(), height: frame.height.rounded())
         // Read the preceding frame before issuing another write, so the two
         // window APIs have time to acknowledge the same geometry.
-        let endingAt = session.motion.startedAt + WindowKeyboardMotion.duration
+        let endingAt = session.motion.startedAt + session.motion.duration
         if window.animationObservedFrame == nil, session.handoff.shouldSample(at: time, endingAt: endingAt) {
             session.handoff.observe(ax: window.frame, server: serverFrame(window), at: time)
         }
@@ -476,22 +454,14 @@ final class DirectWindowAnimator {
                     origin: session.motion.origin, progress: sample.progress)
             }
             let correction = min(1, CGFloat(max(0, time - session.lastWriteTime)) * 60)
-            let paused = session.resizePause.motion?.sample(requested: requested, at: time)
-            let effective = paused?.frame ?? requested
+            let effective = session.resizePause.motion?.sample(requested: requested, at: time).frame ?? requested
             if let achieved = window.setConstrainedAnimationFrame(effective, placement: session.placement,
                 origin: session.motion.origin, progress: sample.progress, previousFrame: session.previousFrame,
                 maximumCorrection: correction) {
-                let values = [achieved.minX, achieved.minY, achieved.width, achieved.height]
-                let requestedValues = [effective.minX, effective.minY, effective.width, effective.height]
-                let velocity = sample.velocity.enumerated().map { index, value in
-                    abs(values[index] - requestedValues[index]) <= 2 ? (paused?.velocity[index] ?? value) : 0
-                }
                 observeResizePause(&session.resizePause, window: window, requested: sampled.size,
                     achieved: achieved, previous: session.previousFrame, previousTime: session.lastWriteTime,
                     destination: session.motion.destination, placement: session.placement, origin: session.motion.origin,
                     at: time, endingAt: endingAt)
-                session.recentWrites.removeAll { time - $0.time > 0.06 }
-                session.recentWrites.append((time, values, velocity))
                 session.previousFrame = achieved
                 session.lastSampledFrame = sampled
                 session.lastWriteTime = time
@@ -504,7 +474,7 @@ final class DirectWindowAnimator {
             }
         }
         if !window.animationMotionApplied { session.visualTime = priorTime }
-        if time - session.motion.startedAt >= 0.6 || (sample.progress >= 1 && time >= (session.resizePause.motion?.endsAt ?? 0)) || (sampled == session.motion.destination
+        if time - session.motion.startedAt >= max(0.6, session.motion.duration * 2.5) || (sample.progress >= 1 && time >= (session.resizePause.motion?.endsAt ?? 0)) || (sampled == session.motion.destination
             && window.frame.isNear(sampled, tolerance: 0.001)
             && serverFrame(window).map({ $0.isNear(sampled, tolerance: 0.001) }) == true) {
             finishKeyboard()
@@ -527,6 +497,7 @@ final class DirectWindowAnimator {
             pendingSettlement = PendingSettlement(destination: destination, origin: session.motion.origin,
                 placement: session.placement, stability: WindowAnimationSettlement(startedAt: clock(),
                     alignmentTolerance: 0.001, probeConstrainedPosition: true,
+                    timeScale: session.motion.duration / WindowAnimationCurve.defaultDuration,
                     initialSizeRetry: window.animationEdgeProbeSent),
                 cleanup: session.cleanup, completion: session.completion)
             settlementIsKeyboard = true
@@ -569,7 +540,8 @@ final class DirectWindowAnimator {
             placement: session.placement, stability: WindowAnimationSettlement(startedAt: now,
                 verifiedFrame: verified ? placed : nil, alignmentTolerance: 0.001,
                 handoff: session.handoff.evidence(for: destination, at: now),
-                probeConstrainedPosition: session.resizePause.motion != nil),
+                probeConstrainedPosition: session.resizePause.motion != nil,
+                timeScale: session.motion.duration / WindowAnimationCurve.defaultDuration),
             cleanup: session.cleanup, completion: session.completion)
         settlementIsKeyboard = true
     }
@@ -614,7 +586,7 @@ final class DirectWindowAnimator {
             "resizeOnly": resizeOnly, "duration": duration, "nativeResize": nativeResize])
         let maximumFrameInterval: () -> TimeInterval = { 1.0 / 30 }
         animation = WindowFrameAnimation(from: origin, to: destination, startTime: startedAt, duration: duration,
-                                         offset: offset, curve: smoothResize && origin.size != destination.size ? WindowAnimationCurve.resizeValue : curve, maximumFrameInterval: maximumFrameInterval,
+                                         offset: offset, curve: curve, maximumFrameInterval: maximumFrameInterval,
                                          maximumDuration: max(0.6, duration * 2.5),
                                          didApplyFrame: { element.animationMotionApplied },
                                          catchesUp: true,
@@ -767,6 +739,7 @@ final class DirectWindowAnimator {
                         alignmentTolerance: resizePause.motion != nil || element.animationObservedFrame != nil ? 0.001 : 1,
                         handoff: handoff.evidence(for: requested, at: now),
                         probeConstrainedPosition: resizePause.motion != nil || element.animationObservedFrame != nil,
+                        timeScale: duration / WindowAnimationCurve.defaultDuration,
                         initialSizeRetry: element.animationEdgeProbeSent),
                     cleanup: restoreAccessibility, completion: completion)
                 self.startDriving()

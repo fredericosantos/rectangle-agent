@@ -1,16 +1,15 @@
 import Cocoa
 import QuartzCore
 
-/// A finite trajectory can be replaced without estimating velocity from rounded AX frames.
+/// A keyboard move follows the duration and curve preferences. A retarget starts a new
+/// motion from the window's current frame, without carrying its velocity over.
 struct WindowKeyboardMotion {
-    static let duration: TimeInterval = 0.18
-
     struct Sample {
         let frame: CGRect
-        let velocity: [CGFloat]
         let progress: CGFloat
     }
 
+    /// Also drives the settlement and resize-pause corrections, which do carry velocity.
     struct Axis {
         let origin: CGFloat
         let destination: CGFloat
@@ -59,26 +58,25 @@ struct WindowKeyboardMotion {
     let origin: CGRect
     let destination: CGRect
     let startedAt: TimeInterval
-    private let axes: [Axis]
+    let duration: TimeInterval
+    private let curve: (Double) -> CGFloat
 
-    init(from origin: CGRect, to destination: CGRect, velocity: [CGFloat] = [0, 0, 0, 0],
-         at time: TimeInterval, driftLimits: [CGFloat] = [2, 2, 2, 2]) {
+    init(from origin: CGRect, to destination: CGRect, at time: TimeInterval,
+         duration: TimeInterval, curve: @escaping (Double) -> CGFloat) {
         self.origin = origin
         self.destination = destination
         startedAt = time
-        let starts = [origin.minX, origin.minY, origin.width, origin.height]
-        let ends = [destination.minX, destination.minY, destination.width, destination.height]
-        axes = starts.indices.map {
-            Axis(origin: starts[$0], destination: ends[$0], velocity: velocity[$0],
-                 duration: Self.duration, maximumDrift: driftLimits[$0])
-        }
+        self.duration = duration
+        self.curve = curve
     }
 
     func sample(at time: TimeInterval) -> Sample {
-        let elapsed = max(0, time - startedAt)
-        let values = axes.map { $0.sample(at: elapsed) }
-        return Sample(frame: CGRect(x: values[0].position, y: values[1].position,
-                                    width: values[2].position, height: values[3].position),
-                      velocity: values.map(\.velocity), progress: CGFloat(min(1, elapsed / Self.duration)))
+        let progress = duration > 0 ? min(1, max(0, (time - startedAt) / duration)) : 1
+        let eased = curve(progress)
+        return Sample(frame: CGRect(x: origin.minX + (destination.minX - origin.minX) * eased,
+                                    y: origin.minY + (destination.minY - origin.minY) * eased,
+                                    width: origin.width + (destination.width - origin.width) * eased,
+                                    height: origin.height + (destination.height - origin.height) * eased),
+                      progress: CGFloat(progress))
     }
 }
