@@ -77,7 +77,8 @@ extension Defaults {
                 let dictValue = dictTransformer.reverseTransformedValue(shortcut)
                 UserDefaults.standard.setValue(dictValue, forKey: action.name)
             } else {
-                UserDefaults.standard.removeObject(forKey: action.name)
+                // Empty dict = explicitly no shortcut; removing the key would let registerDefaults() restore the built-in one.
+                UserDefaults.standard.setValue(dictTransformer.reverseTransformedValue(nil), forKey: action.name)
             }
         }
         for defaultsKey in TodoManager.defaultsKeys + StackBadgeManager.defaultsKeys {
@@ -86,7 +87,7 @@ extension Defaults {
                 let dictValue = dictTransformer.reverseTransformedValue(shortcut)
                 UserDefaults.standard.setValue(dictValue, forKey: defaultsKey)
             } else {
-                UserDefaults.standard.removeObject(forKey: defaultsKey)
+                UserDefaults.standard.setValue(dictTransformer.reverseTransformedValue(nil), forKey: defaultsKey)
             }
         }
         

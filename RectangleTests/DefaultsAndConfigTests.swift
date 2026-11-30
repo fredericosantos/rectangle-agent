@@ -297,14 +297,12 @@ class ConfigImportTests: XCTestCase {
     }
 
     func testImportClearsOmittedActiveShortcut() throws {
-        try XCTSkipIf(true, "Flaky: intermittently fails the XCTAssertNil. Skipped until the cause is found.")
-
         let action = WindowAction.almostMaximize
         store(Shortcut(NSEvent.ModifierFlags.command.rawValue, 10), forKey: action.name)
 
         try loadConfig(shortcuts: [:])
 
-        XCTAssertNil(UserDefaults.standard.object(forKey: action.name))
+        XCTAssertEqual(UserDefaults.standard.dictionary(forKey: action.name)?.isEmpty, true)
     }
 
     func testImportClearsOmittedTodoShortcut() throws {
@@ -313,7 +311,7 @@ class ConfigImportTests: XCTestCase {
 
         try loadConfig(shortcuts: [:])
 
-        XCTAssertNil(UserDefaults.standard.object(forKey: defaultsKey))
+        XCTAssertEqual(UserDefaults.standard.dictionary(forKey: defaultsKey)?.isEmpty, true)
     }
 
     func testImportClearsOmittedStackBadgeShortcut() throws {
@@ -322,7 +320,19 @@ class ConfigImportTests: XCTestCase {
 
         try loadConfig(shortcuts: [:])
 
-        XCTAssertNil(UserDefaults.standard.object(forKey: defaultsKey))
+        XCTAssertEqual(UserDefaults.standard.dictionary(forKey: defaultsKey)?.isEmpty, true)
+    }
+
+    func testImportClearsOmittedShortcutInsteadOfRestoringDefault() throws {
+        let cleared = WindowAction.leftHalf
+        let kept = WindowAction.bottomLeft
+        store(Shortcut(NSEvent.ModifierFlags([.control, .option]).rawValue, 123), forKey: cleared.name)
+
+        try loadConfig(shortcuts: [kept.name: Shortcut(786432, 123)])
+
+        XCTAssertEqual(UserDefaults.standard.dictionary(forKey: cleared.name)?.isEmpty, true)
+        let keptShortcut = try XCTUnwrap(ShortcutCycle.shortcut(for: kept))
+        XCTAssertEqual(keptShortcut.keyCode, 123)
     }
 
     func testImportAppliesSuppliedActiveShortcut() throws {
@@ -349,14 +359,12 @@ class ConfigImportTests: XCTestCase {
     }
 
     func testImportClearsInvalidActiveShortcut() throws {
-        try XCTSkipIf(true, "Flaky: intermittently fails the XCTAssertNil. Skipped until the cause is found.")
-
         let action = WindowAction.almostMaximize
         store(Shortcut(NSEvent.ModifierFlags.command.rawValue, 14), forKey: action.name)
 
         try loadConfig(shortcuts: [action.name: Shortcut(NSEvent.ModifierFlags.command.rawValue, -1)])
 
-        XCTAssertNil(UserDefaults.standard.object(forKey: action.name))
+        XCTAssertEqual(UserDefaults.standard.dictionary(forKey: action.name)?.isEmpty, true)
     }
 
     func testImportAppliesSuppliedMouseButtonShortcut() throws {
