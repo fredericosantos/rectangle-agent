@@ -45,6 +45,38 @@ struct BehaviorSettingsView: View {
 
     var body: some View {
         Form {
+            // MARK: - Animation
+            Section("Animation") {
+                Toggle("Animate windows", isOn: $viewModel.experimentalAnimations)
+                if viewModel.experimentalAnimations {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Duration")
+                            Slider(value: $viewModel.animationDuration, in: WindowAnimationCurve.durationRange)
+                            Text("\(Int((viewModel.animationDuration * 1000).rounded())) ms")
+                                .frame(width: 60, alignment: .trailing)
+                        }
+                        HStack {
+                            Text("Maximum frame rate")
+                            Slider(value: $viewModel.animationFramesPerSecond, in: WindowAnimationPacing.frameRateRange)
+                            Text("\(Int(viewModel.animationFramesPerSecond.rounded())) fps")
+                                .frame(width: 60, alignment: .trailing)
+                        }
+                        HStack {
+                            Text("Curve")
+                            Spacer()
+                            Picker("", selection: $viewModel.animationEasing) {
+                                ForEach(WindowAnimationEasing.allCases, id: \.self) { Text($0.name).tag($0) }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                    }
+                    .padding(.leading, 20)
+                }
+            }
+
             // MARK: - Cycle Sizes & Window Behaviors
             Section {
                 HStack {
@@ -394,34 +426,6 @@ struct BehaviorSettingsView: View {
                 CustomDisclosureGroup {
                     VStack(alignment: .leading, spacing: 12) {
                         Divider()
-                        Toggle("Animate windows", isOn: $viewModel.experimentalAnimations)
-                        if viewModel.experimentalAnimations {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Duration")
-                                    Slider(value: $viewModel.animationDuration, in: WindowAnimationCurve.durationRange)
-                                    Text("\(Int((viewModel.animationDuration * 1000).rounded())) ms")
-                                        .frame(width: 60, alignment: .trailing)
-                                }
-                                HStack {
-                                    Text("Maximum frame rate")
-                                    Slider(value: $viewModel.animationFramesPerSecond, in: WindowAnimationPacing.frameRateRange)
-                                    Text("\(Int(viewModel.animationFramesPerSecond.rounded())) fps")
-                                        .frame(width: 60, alignment: .trailing)
-                                }
-                                HStack {
-                                    Text("Curve")
-                                    Spacer()
-                                    Picker("", selection: $viewModel.animationEasing) {
-                                        ForEach(WindowAnimationEasing.allCases, id: \.self) { Text($0.name).tag($0) }
-                                    }
-                                    .pickerStyle(.menu)
-                                    .labelsHidden()
-                                    .fixedSize()
-                                }
-                            }
-                            .padding(.leading, 20)
-                        }
                         Toggle("Preserve side axis size for half actions, similar to Windows", isOn: $viewModel.halvesPreserveOtherAxisSize)
                         Toggle("Show warning when windows cannot be resized small enough", isOn: $viewModel.showMinimumWindowSizeWarning)
                         Toggle("Show *Extra* shortcuts in menu", isOn: $viewModel.showAdditionalSizesInMenu)
