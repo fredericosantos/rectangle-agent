@@ -497,6 +497,13 @@ final class WindowAnimationPreferenceTests: XCTestCase {
         }
     }
 
+    func testOtherDurationsKeepUpstreamRatios() {
+        Defaults.windowAnimationDuration.value = 0.24
+        XCTAssertEqual(WindowAnimationCurve.unsnapDuration, 0.15, accuracy: 1e-6)
+        Defaults.windowAnimationDuration.value = 0.48
+        XCTAssertEqual(WindowAnimationCurve.unsnapDuration, 0.3, accuracy: 1e-6)
+    }
+
     func testOutOfRangeValuesAreClamped() {
         Defaults.windowAnimationDuration.value = 0.001
         XCTAssertEqual(WindowAnimationCurve.duration, 0.05)
@@ -533,6 +540,14 @@ final class WindowAnimationPreferenceTests: XCTestCase {
         XCTAssertEqual(written.last?.minX ?? 0, 1000 * (1 - pow(2, -5)), accuracy: 0.5)
         animation.tick(at: 0.2)
         XCTAssertTrue(animation.isFinished)
+
+        // Keyboard moves follow the same duration and curve, and a retarget restarts from the given frame.
+        let start = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let motion = WindowKeyboardMotion(from: start, to: start.offsetBy(dx: 1000, dy: 0), at: 10,
+                                          duration: WindowAnimationCurve.duration, curve: WindowAnimationCurve.preferredCurve)
+        XCTAssertEqual(motion.sample(at: 10.09).frame.minX, 1000 * (1 - pow(2, -5)), accuracy: 0.5)
+        XCTAssertEqual(motion.sample(at: 10.2).progress, 1)
+        XCTAssertEqual(motion.sample(at: 10.2).frame.minX, 1000)
 
         let pacing = WindowAnimationPacing(maximumRate: 240, ceiling: WindowAnimationPacing.preferredCeiling)
         XCTAssertEqual(pacing.rate, 240)

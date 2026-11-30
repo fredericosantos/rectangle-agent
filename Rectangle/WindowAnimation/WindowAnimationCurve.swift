@@ -12,12 +12,11 @@ enum WindowAnimationCurve {
     /// The windowAnimationEasing preference, resolved when an animation is requested on the main thread.
     static var preferredCurve: (Double) -> CGFloat { Defaults.windowAnimationEasing.value.value(at:) }
     static let unsnapPlaybackRate: Double = 1.2
-    static let unsnapDuration: TimeInterval = 0.18 / unsnapPlaybackRate
+    /// Upstream's 0.18 s against its 0.24 s default, scaled by the duration preference.
+    static var unsnapDuration: TimeInterval { duration * (0.18 / defaultDuration) / unsnapPlaybackRate }
 
     static func unsnapValue(at progress: Double) -> CGFloat {
-        let t = min(1, max(0, progress))
-        // Quintic smoothstep: zero velocity and acceleration at both endpoints.
-        return CGFloat(t * t * t * (10 + t * (-15 + 6 * t)))
+        Defaults.windowAnimationEasing.value.value(at: progress)
     }
 
     static func value(at progress: Double) -> CGFloat {
@@ -25,13 +24,6 @@ enum WindowAnimationCurve {
         // Cubic deceleration reaches rest without an extended near-stationary tail.
         return CGFloat(t * (3 + t * (t - 3)))
     }
-
-    static func resizeValue(at progress: Double) -> CGFloat {
-        let t = min(1, max(0, progress))
-        // Start at rest, leaving enough of the tail for screen-edge constraints to settle.
-        return CGFloat(t * t * (10 + t * (-20 + t * (15 - 4 * t))))
-    }
-
 
 }
 

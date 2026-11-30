@@ -80,7 +80,7 @@ final class WindowAnimator {
     private var workerScreens: [CGRect] = []
     private var workerNativeResize = false
     private var workerOffset = CGPoint.zero
-    private lazy var core = DirectWindowAnimator(enabled: { true }, clock: { [weak self] in self?.workerTime ?? ProcessInfo.processInfo.systemUptime }, automaticallyAdvances: false, smoothResize: true,
+    private lazy var core = DirectWindowAnimator(enabled: { true }, clock: { [weak self] in self?.workerTime ?? ProcessInfo.processInfo.systemUptime }, automaticallyAdvances: false,
         environmentIsSafe: { !MissionControl.isActive },
         crossesDisplays: { [weak self] a, b in
             let screens = self?.workerScreens ?? []

@@ -30,11 +30,14 @@ struct WindowAnimationSettlement {
     private(set) var reusedHandoff = false
     private let alignmentTolerance: CGFloat
     private let probeConstrainedPosition: Bool
+    /// The duration preference relative to upstream's 0.24 s; correction timing scales with it.
+    private let timeScale: TimeInterval
 
     init(startedAt: TimeInterval, verifiedFrame: CGRect? = nil, alignmentTolerance: CGFloat = 1,
          handoff: WindowAnimationHandoff.Evidence? = nil, probeConstrainedPosition: Bool = false,
-         initialSizeRetry: Bool = false) {
+         timeScale: TimeInterval = 1, initialSizeRetry: Bool = false) {
         self.startedAt = startedAt
+        self.timeScale = timeScale
         verificationStartedAt = startedAt
         self.alignmentTolerance = alignmentTolerance
         self.probeConstrainedPosition = probeConstrainedPosition
@@ -52,7 +55,7 @@ struct WindowAnimationSettlement {
                           at now: TimeInterval) -> Decision {
         // Two bounded resize retries, position motion and final verification
         // share one deadline. A missing acknowledgment also has its own limit.
-        guard now - startedAt < 1.2 else { return .failed }
+        guard now - startedAt < 1.2 * max(1, timeScale) else { return .failed }
         guard let server, ax.isValidWindowFrame, server.isValidWindowFrame,
               ax.isNear(server, tolerance: 1) else {
             previous = nil
@@ -208,8 +211,8 @@ struct WindowAnimationSettlement {
         let minimumDuration: TimeInterval = sizeDiffers && distance > 8 ? 0.18 : 1.0 / 30
         // Releasing an edge constraint can require another position correction.
         // Animate that correction from the newly observed frame.
-        let duration = sizeDiffers ? min(0.3, max(minimumDuration, Double(distance) / 140))
-            : min(0.12, max(minimumDuration, Double(distance) / 700))
+        let duration = timeScale * (sizeDiffers ? min(0.3, max(minimumDuration, Double(distance) / 140))
+            : min(0.12, max(minimumDuration, Double(distance) / 700)))
         alignment = Alignment(origin: ax, target: aligned,
             duration: duration,
             velocity: continuingVelocity, lastTick: now, expected: ax)
