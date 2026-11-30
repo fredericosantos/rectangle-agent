@@ -1,19 +1,18 @@
-//
-//  LeftThirdCalculation.swift
-//  Rectangle
-//
-//  Created by Ryan Hanson on 7/26/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// FirstFourthCalculation.swift
 
 import Foundation
 
 class FirstFourthCalculation: WindowCalculation, OrientationAware {
 
+    override func calculate(_ params: WindowCalculationParameters) -> WindowCalculationResult? {
+        calculateAcrossDisplays(params, toNext: false, oppositeAction: .lastFourth, opposite: WindowCalculationFactory.lastFourthCalculation)
+            ?? super.calculate(params)
+    }
+
     override func calculateRect(_ params: RectCalculationParameters) -> RectResult {
         let visibleFrameOfScreen = params.visibleFrameOfScreen
         
-        guard Defaults.subsequentExecutionMode.value != .none,
+        guard Defaults.subsequentExecutionMode.cyclesThirdsAndFourths(hasAdjacentScreen: params.hasAdjacentScreen),
               params.action == .firstFourth,
               let last = params.lastAction,
               let lastSubAction = last.subAction

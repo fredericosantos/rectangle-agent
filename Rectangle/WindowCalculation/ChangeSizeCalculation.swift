@@ -1,10 +1,4 @@
-//
-//  ChangeSizeCalculation.swift
-//  Rectangle, Ported from Spectacle
-//
-//  Created by Ryan Hanson on 6/14/19.
-//  Copyright © 2019 Ryan Hanson. All rights reserved.
-//
+/// ChangeSizeCalculation.swift
 
 import Foundation
 
@@ -13,6 +7,7 @@ class ChangeSizeCalculation: WindowCalculation, ChangeWindowDimensionCalculation
     let screenEdgeGapSize: CGFloat
     let sizeOffsetAbs: CGFloat
     let curtainChangeSize = Defaults.curtainChangeSize.enabled != false
+    let smallerShrinksMaximizedHeight = Defaults.smallerShrinksMaximizedHeight.enabled
 
     var widthOffsetAbs: CGFloat {
         CGFloat(Defaults.widthStepSize.value)
@@ -74,7 +69,15 @@ class ChangeSizeCalculation: WindowCalculation, ChangeWindowDimensionCalculation
             resizedWindowRect.size.height = resizedWindowRect.height + sizeOffset
             resizedWindowRect.origin.y = resizedWindowRect.minY - floor(sizeOffset / 2.0)
 
-            if curtainChangeSize, params.action != .smallerHeight {
+            // The height-only Smaller command skips the top/bottom edge curtain so it can
+            // shrink even a full-height window. smallerShrinksMaximizedHeight extends that
+            // exemption to the combined Smaller command, which otherwise keeps the height
+            // of a window pinned to the top and bottom screen edges.
+            let heightCurtainActions: [WindowAction] = smallerShrinksMaximizedHeight
+                ? [.smaller, .smallerHeight]
+                : [.smallerHeight]
+
+            if curtainChangeSize, !heightCurtainActions.contains(params.action) {
                 resizedWindowRect = againstTopAndBottomScreenEdges(
                     originalWindowRect: window.rect,
                     resizedWindowRect: resizedWindowRect,
@@ -90,10 +93,14 @@ class ChangeSizeCalculation: WindowCalculation, ChangeWindowDimensionCalculation
 
 
         if againstAllScreenEdges(windowRect: window.rect, visibleFrameOfScreen: visibleFrameOfScreen) && (sizeOffset < 0) {
-            resizedWindowRect.size.width = params.window.rect.width + sizeOffset
-            resizedWindowRect.origin.x = params.window.rect.origin.x - floor(sizeOffset / 2.0)
-            resizedWindowRect.size.height = params.window.rect.height + sizeOffset
-            resizedWindowRect.origin.y = params.window.rect.origin.y - floor(sizeOffset / 2.0)
+            if [.smaller, .smallerWidth].contains(params.action) {
+                resizedWindowRect.size.width = params.window.rect.width + sizeOffset
+                resizedWindowRect.origin.x = params.window.rect.origin.x - floor(sizeOffset / 2.0)
+            }
+            if [.smaller, .smallerHeight].contains(params.action) {
+                resizedWindowRect.size.height = params.window.rect.height + sizeOffset
+                resizedWindowRect.origin.y = params.window.rect.origin.y - floor(sizeOffset / 2.0)
+            }
         }
         
         if [.smaller, .smallerWidth, .smallerHeight].contains(params.action), resizedWindowRectIsTooSmall(windowRect: resizedWindowRect, visibleFrameOfScreen: visibleFrameOfScreen) {
